@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { api, ApiError, TERBUKA_KEY, TOKEN_KEY, USER_KEY } from './api';
+import { api, ApiError, INGAT_KEY, TERBUKA_KEY, TOKEN_KEY, USER_KEY } from './api';
 import type { AuthUser } from './types';
 
 function bacaUserTersimpan(): AuthUser | null {
@@ -16,7 +16,7 @@ interface AuthState {
   user: AuthUser | null;
   /** true setelah percobaan /me pertama selesai (online maupun offline). */
   siap: boolean;
-  masuk: (username: string, password: string) => Promise<void>;
+  masuk: (username: string, password: string, ingat?: boolean) => Promise<void>;
   keluar: () => Promise<void>;
   muatUlangUser: () => Promise<void>;
 }
@@ -26,11 +26,15 @@ export const useAuth = create<AuthState>((set, get) => ({
   user: bacaUserTersimpan(),
   siap: false,
 
-  async masuk(username, password) {
+  async masuk(username, password, ingat = false) {
     const res = await api.post<{ token: string; user: AuthUser }>('/login', { username, password });
     localStorage.setItem(TOKEN_KEY, res.token);
     localStorage.setItem(USER_KEY, JSON.stringify(res.user));
     sessionStorage.setItem(TERBUKA_KEY, '1');
+    // "Ingat saya" dihapus saat tidak dicentang: pilihan terakhir pengguna harus menang,
+    // bukan centang lama yang tertinggal dari login sebelumnya.
+    if (ingat) localStorage.setItem(INGAT_KEY, '1');
+    else localStorage.removeItem(INGAT_KEY);
     set({ token: res.token, user: res.user, siap: true });
   },
 
@@ -42,6 +46,7 @@ export const useAuth = create<AuthState>((set, get) => ({
     }
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(USER_KEY);
+    localStorage.removeItem(INGAT_KEY);
     sessionStorage.removeItem(TERBUKA_KEY);
     set({ token: null, user: null });
   },
@@ -59,9 +64,10 @@ export const useAuth = create<AuthState>((set, get) => ({
 
     // Aplikasi baru dibuka (tab/PWA baru): kredensial wajib diketik lagi walau token tersimpan
     // masih sah, supaya siapa pun yang memegang perangkat tidak memakai sesi orang sebelumnya.
-    // Pengecualian di bawah: perangkat tidak bisa menjangkau server sama sekali, sehingga login
-    // mustahil dan kasir harus tetap bisa berjualan offline.
-    const sudahDibuka = sessionStorage.getItem(TERBUKA_KEY) === '1';
+    // Pengecualian: pengguna mencentang "Ingat saya" saat login, atau perangkat tidak bisa
+    // menjangkau server sama sekali (login mustahil, kasir tetap harus bisa berjualan offline).
+    const sudahDibuka =
+      sessionStorage.getItem(TERBUKA_KEY) === '1' || localStorage.getItem(INGAT_KEY) === '1';
 
     try {
       // Batas waktu: VPS yang mati / internet yang hanya setengah jalan tidak boleh membuat

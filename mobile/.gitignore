@@ -1,0 +1,6 @@
+# Hasil salinan, bukan sumber: `npm run www` membuatnya ulang dari frontend/dist.
+www/
+# Keystore rilis dan password-nya tidak boleh ikut repo.
+android/keystore.properties
+*.jks
+*.keystore

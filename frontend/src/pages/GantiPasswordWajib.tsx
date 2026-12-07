@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { api } from '../api';
-import { Alert, Button, Input, Label } from '../components/ui';
+import { Alert, Button, InputPassword, Label } from '../components/ui';
 import { useAuth } from '../store';
 
 /**
@@ -61,8 +61,7 @@ export default function GantiPasswordWajib() {
 
         <div className="mb-3">
           <Label>Password saat ini</Label>
-          <Input
-            type="password"
+          <InputPassword
             value={lama}
             onChange={(e) => setLama(e.target.value)}
             autoComplete="current-password"
@@ -73,8 +72,7 @@ export default function GantiPasswordWajib() {
         </div>
         <div className="mb-3">
           <Label>Password baru</Label>
-          <Input
-            type="password"
+          <InputPassword
             value={baru}
             onChange={(e) => setBaru(e.target.value)}
             autoComplete="new-password"
@@ -84,8 +82,7 @@ export default function GantiPasswordWajib() {
         </div>
         <div className="mb-4">
           <Label>Ulangi password baru</Label>
-          <Input
-            type="password"
+          <InputPassword
             value={ulangi}
             onChange={(e) => setUlangi(e.target.value)}
             autoComplete="new-password"

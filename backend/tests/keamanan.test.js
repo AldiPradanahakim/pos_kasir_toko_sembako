@@ -36,6 +36,16 @@ const saleBody = (extra = {}) => ({
   ...extra,
 });
 
+/**
+ * Pastikan kasir punya shift terbuka. Sejak temuan audit 3 diperbaiki, kasir tanpa shift
+ * ditolak 422 oleh `POST /sales` — jadi tes yang menjual sebagai kasir wajib membuka kas
+ * lebih dulu. Aman dipanggil berkali-kali: 422 "sudah dibuka" diabaikan.
+ */
+async function pastikanKasTerbuka(token = kasirToken, modalAwal = 50_000) {
+  await api.req('POST', '/api/shifts/buka', { token, body: { modal_awal: modalAwal } });
+  return (await api.req('GET', '/api/shifts/aktif', { token })).body;
+}
+
 test('harga kulak tidak dikirim ke perangkat kasir', async () => {
   const superProducts = await api.req('GET', '/api/products', { token: superToken });
   assert.equal(typeof superProducts.body[0].units[0].harga_modal, 'number');
@@ -57,6 +67,7 @@ test('harga kulak tidak dikirim ke perangkat kasir', async () => {
 });
 
 test('detail transaksi tidak membocorkan harga modal ke kasir', async () => {
+  await pastikanKasTerbuka();
   const dibuat = await api.req('POST', '/api/sales', { token: kasirToken, body: saleBody() });
   assert.equal(dibuat.status, 201);
   const id = dibuat.body.sale.id;
@@ -72,6 +83,7 @@ test('detail transaksi tidak membocorkan harga modal ke kasir', async () => {
 });
 
 test('kasir tidak bisa memundurkan tanggal transaksi tanpa batas', async () => {
+  await pastikanKasTerbuka();
   const tua = await api.req('POST', '/api/sales', {
     token: kasirToken,
     body: saleBody({ created_at: '2020-01-05T04:30:00.000Z' }),
@@ -94,14 +106,16 @@ test('kasir tidak bisa memundurkan tanggal transaksi tanpa batas', async () => {
 });
 
 test('kasir tidak bisa membuka kas kasir lain', async () => {
-  const buka = await api.req('POST', '/api/shifts/buka', { token: kasirToken, body: { modal_awal: 50_000 } });
-  assert.equal(buka.status, 201);
-  const idShift = buka.body.id;
+  // Shift kasir1 mungkin sudah dibuka tes sebelumnya; yang diuji di sini adalah isolasi
+  // antar-kasir, bukan apakah buka kas berhasil. Jadi ambil shift yang ada.
+  const idShift = (await pastikanKasTerbuka()).id;
 
   const kasirLain = await login(api.req, 'kasir2');
   assert.equal((await api.req('GET', `/api/shifts/${idShift}`, { token: kasirLain })).status, 403);
   assert.equal((await api.req('GET', '/api/shifts', { token: kasirLain })).status, 403);
   assert.equal((await api.req('GET', `/api/shifts/${idShift}`, { token: superToken })).status, 200);
+  // Kasir2 tidak punya shift sendiri; /shifts/aktif hanya milik sendiri, jadi null.
+  assert.equal((await api.req('GET', '/api/shifts/aktif', { token: kasirLain })).body, null);
 });
 
 test('respons membawa header keamanan', async () => {
@@ -116,6 +130,32 @@ test('respons membawa header keamanan', async () => {
   assert.equal(r.headers.get('referrer-policy'), 'same-origin');
   // http polos tidak boleh memaksa HSTS.
   assert.equal(r.headers.get('strict-transport-security'), null);
+});
+
+test('aplikasi Android boleh lintas origin, origin lain tidak', async () => {
+  // Preflight: tanpa jawaban ini setiap panggilan dari APK gagal sebelum terkirim.
+  const pre = await fetch(`${api.base}/api/login`, {
+    method: 'OPTIONS',
+    headers: {
+      Origin: 'https://localhost',
+      'Access-Control-Request-Method': 'POST',
+      'Access-Control-Request-Headers': 'authorization,content-type',
+    },
+  });
+  assert.equal(pre.status, 204);
+  assert.equal(pre.headers.get('access-control-allow-origin'), 'https://localhost');
+  assert.match(pre.headers.get('access-control-allow-headers') ?? '', /authorization/i);
+
+  // Permintaan sungguhan dari APK: header izin ikut di setiap respons.
+  const dariApk = await fetch(`${api.base}/api/me`, {
+    headers: { Origin: 'capacitor://localhost', Authorization: `Bearer ${kasirToken}` },
+  });
+  assert.equal(dariApk.status, 200);
+  assert.equal(dariApk.headers.get('access-control-allow-origin'), 'capacitor://localhost');
+
+  // Halaman web mana pun selain WebView aplikasi tidak mendapat izin.
+  const lain = await fetch(`${api.base}/api/me`, { headers: { Origin: 'https://jahat.example' } });
+  assert.equal(lain.headers.get('access-control-allow-origin'), null);
 });
 
 test('kebijakan password menolak yang lemah', async () => {

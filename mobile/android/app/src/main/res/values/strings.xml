@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Toko Hakim</string>
+    <string name="title_activity_main">Toko Hakim</string>
+    <string name="package_name">id.tokohakim.pos</string>
+    <string name="custom_url_scheme">id.tokohakim.pos</string>
+</resources>

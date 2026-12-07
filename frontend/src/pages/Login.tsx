@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Alert, Button, Input, Label } from '../components/ui';
+import { alamatServer, simpanAlamatServer } from '../api';
+import { Alert, Button, Input, InputPassword, Label } from '../components/ui';
 import { halamanAwal } from '../lib/beranda';
+import { diAplikasiNative } from '../lib/native';
 import { useAuth } from '../store';
 import { pullSync } from '../sync';
 
@@ -10,15 +12,31 @@ export default function Login() {
   const navigate = useNavigate();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  /** Default tidak dicentang: perangkat toko bisa dipakai bergantian antar kasir. */
+  const [ingat, setIngat] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  /**
+   * Hanya di APK: alamat server tidak bisa ditebak dari aset yang dibungkus, jadi kasir
+   * mengetiknya sekali (https://pos.tokohakim.id atau http://192.168.1.10:3000).
+   */
+  const [server, setServer] = useState(alamatServer());
+  const native = diAplikasiNative();
 
   async function kirim(e: React.FormEvent) {
     e.preventDefault();
     setError('');
+    if (native) {
+      const alamat = server.trim().replace(/\/+$/, '');
+      if (!/^https?:\/\/[^/]+/i.test(alamat)) {
+        setError('Alamat server harus diawali http:// atau https://, contoh https://pos.tokohakim.id');
+        return;
+      }
+      simpanAlamatServer(alamat);
+    }
     setLoading(true);
     try {
-      await masuk(username.trim(), password);
+      await masuk(username.trim(), password, ingat);
       // Akun yang wajib ganti password ditolak semua endpoint (403); jangan menarik master
       // data dulu. Layar ganti password yang muncul, lalu sinkronisasi berjalan sesudahnya.
       if (!useAuth.getState().user?.must_change_password) {
@@ -43,6 +61,25 @@ export default function Login() {
         <h1 className="text-xl font-bold text-teal-800">Toko Hakim</h1>
         <p className="mb-5 text-sm text-slate-500">Masuk ke aplikasi kasir</p>
 
+        {native && (
+          <div className="mb-3">
+            <Label>Alamat server</Label>
+            <Input
+              value={server}
+              onChange={(e) => setServer(e.target.value)}
+              placeholder="https://pos.tokohakim.id"
+              inputMode="url"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              className="py-3"
+            />
+            <p className="mt-1 text-xs text-slate-500">
+              Alamat server toko. Cukup diisi sekali di perangkat ini.
+            </p>
+          </div>
+        )}
+
         <div className="mb-3">
           <Label>Username</Label>
           <Input
@@ -60,10 +97,9 @@ export default function Login() {
             className="py-3"
           />
         </div>
-        <div className="mb-4">
+        <div className="mb-3">
           <Label>Password</Label>
-          <Input
-            type="password"
+          <InputPassword
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             autoComplete="current-password"
@@ -71,6 +107,20 @@ export default function Login() {
             className="py-3"
           />
         </div>
+
+        <label className="mb-1 flex min-h-sentuh cursor-pointer items-center gap-3 text-sm">
+          <input
+            type="checkbox"
+            className="h-5 w-5 shrink-0"
+            checked={ingat}
+            onChange={(e) => setIngat(e.target.checked)}
+          />
+          Ingat saya di perangkat ini
+        </label>
+        <p className="mb-4 text-xs text-slate-500">
+          Tanpa centang ini, password harus diketik ulang setiap aplikasi dibuka — lebih aman bila
+          perangkat dipakai bergantian.
+        </p>
 
         {error && (
           <div className="mb-3">

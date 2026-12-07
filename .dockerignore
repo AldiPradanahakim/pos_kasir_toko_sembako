@@ -1,0 +1,18 @@
+# Context build = root repo, jadi seluruh isi folder ini dikirim ke Docker daemon.
+# Tanpa berkas ini: node_modules Windows ikut terkirim (ratusan MB) dan bisa menimpa
+# node_modules Linux di image, dan backend/.env (berisi password DB) ikut ter-COPY.
+
+.git
+.vscode
+**/node_modules
+**/dist
+**/.env
+*.log
+docs
+deploy
+**/tests
+README.md
+DESIGN.md
+MULAI-DISINI.md
+pgadmin-servers.json
+jalankan.cmd

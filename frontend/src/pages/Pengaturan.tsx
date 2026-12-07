@@ -1,13 +1,16 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useState } from 'react';
-import { api } from '../api';
+import { alamatServer, api, simpanAlamatServer, TOKEN_KEY, USER_KEY } from '../api';
 import { Alert, Button, Card, Input, Label, Stat } from '../components/ui';
 import { bacaSettings, db } from '../db';
+import { diAplikasiNative } from '../lib/native';
 import { useOnline } from '../lib/useOnline';
 import { pullSync } from '../sync';
 
 export default function Pengaturan() {
   const online = useOnline();
+  const native = diAplikasiNative();
+  const [server, setServer] = useState(alamatServer);
   const setting = useLiveQuery(() => bacaSettings(), []);
   const jmlKategori = useLiveQuery(() => db.categories.count(), [], 0);
   const jmlSatuan = useLiveQuery(() => db.units.count(), [], 0);
@@ -27,6 +30,19 @@ export default function Pengaturan() {
     setAlamat(setting?.alamat ?? '');
     setTelepon(setting?.telepon ?? '');
   }, [setting?.toko_nama, setting?.alamat, setting?.telepon]);
+
+  function simpanServer() {
+    const alamat = server.trim().replace(/\/+$/, '');
+    if (!/^https?:\/\/[^/]+/i.test(alamat)) {
+      setError('Alamat server harus diawali http:// atau https://, contoh https://pos.tokohakim.id');
+      return;
+    }
+    simpanAlamatServer(alamat);
+    // Token milik server lama tidak berlaku di server baru; muat ulang = mulai dari login.
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(USER_KEY);
+    window.location.reload();
+  }
 
   async function simpan(e: React.FormEvent) {
     e.preventDefault();
@@ -88,6 +104,30 @@ export default function Pengaturan() {
           </Button>
         </div>
       </Card>
+
+      {native && (
+        <Card title="Alamat Server Aplikasi">
+          <p className="mb-3 text-sm text-slate-600">
+            Server yang dihubungi aplikasi ini. Ganti bila toko pindah alamat; setelah disimpan
+            aplikasi memuat ulang supaya sesi memakai server baru.
+          </p>
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+            <div className="flex-1">
+              <Label>Alamat</Label>
+              <Input
+                value={server}
+                onChange={(e) => setServer(e.target.value)}
+                placeholder="https://pos.tokohakim.id"
+                inputMode="url"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+              />
+            </div>
+            <Button onClick={simpanServer}>Simpan &amp; muat ulang</Button>
+          </div>
+        </Card>
+      )}
     </div>
   );
 }

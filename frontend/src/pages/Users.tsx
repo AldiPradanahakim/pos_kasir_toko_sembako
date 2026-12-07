@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
-import { Alert, Button, Card, Input, Kosong, Label, Modal, Select } from '../components/ui';
+import { Alert, Button, Card, Input, InputPassword, Kosong, Label, Modal, Select } from '../components/ui';
 import { useOnline } from '../lib/useOnline';
 import { useAuth } from '../store';
 import type { UserRow } from '../types';
@@ -19,6 +19,8 @@ export default function Users() {
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  /** Hanya dipakai saat mengubah akun sendiri: server mewajibkan konfirmasi password lama. */
+  const [passwordLama, setPasswordLama] = useState('');
   const [role, setRole] = useState<'kasir' | 'superadmin'>('kasir');
   const [aktif, setAktif] = useState(true);
 
@@ -46,11 +48,15 @@ export default function Users() {
       )
     : rows;
 
+  /** Mengubah akun sendiri: server menuntut "password lama" bila password ikut diganti. */
+  const ubahSandiSendiri = !!edit && edit.id === saya?.id;
+
   function bukaTambah() {
     setEdit(null);
     setName('');
     setUsername('');
     setPassword('');
+    setPasswordLama('');
     setRole('kasir');
     setAktif(true);
     setError('');
@@ -62,6 +68,7 @@ export default function Users() {
     setName(row.name);
     setUsername(row.username);
     setPassword('');
+    setPasswordLama('');
     setRole(row.role);
     setAktif(row.is_active);
     setError('');
@@ -79,6 +86,12 @@ export default function Users() {
       setError('Password minimal 6 karakter.');
       return;
     }
+    // master.js:477: mengganti password sendiri wajib menyebut password lama. Divalidasi di
+    // sini supaya pesannya muncul sebelum request, bukan sebagai 422 dari server.
+    if (ubahSandiSendiri && password && !passwordLama) {
+      setError('Password lama wajib diisi untuk mengganti password sendiri.');
+      return;
+    }
     setLoading(true);
     try {
       const payload: Record<string, unknown> = {
@@ -87,7 +100,10 @@ export default function Users() {
         role,
         is_active: aktif,
       };
-      if (password) payload.password = password;
+      if (password) {
+        payload.password = password;
+        if (ubahSandiSendiri) payload.password_lama = passwordLama;
+      }
       if (edit) await api.put(`/users/${edit.id}`, payload);
       else await api.post('/users', payload);
       await muat();
@@ -245,14 +261,26 @@ export default function Users() {
           </div>
           <div>
             <Label>{edit ? 'Password baru (kosongkan bila tidak diganti)' : 'Password'}</Label>
-            <Input
-              type="password"
+            <InputPassword
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required={!edit}
               autoComplete="new-password"
             />
           </div>
+          {ubahSandiSendiri && !!password && (
+            <div>
+              <Label>Password lama</Label>
+              <InputPassword
+                value={passwordLama}
+                onChange={(e) => setPasswordLama(e.target.value)}
+                autoComplete="current-password"
+              />
+              <p className="mt-1 text-xs text-slate-500">
+                Wajib diisi karena Anda mengganti password akun sendiri.
+              </p>
+            </div>
+          )}
           <div>
             <Label>Role</Label>
             <Select value={role} onChange={(e) => setRole(e.target.value as 'kasir' | 'superadmin')}>
