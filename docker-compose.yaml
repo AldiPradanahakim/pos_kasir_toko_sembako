@@ -1,0 +1,60 @@
+# Orkestrasi container POS Toko Hakim.
+# Jalankan dari folder ini (root repo), bukan dari backend/ atau frontend/.
+#
+# `name` eksplisit karena nama folder repo mengandung spasi ("POS Toko Hakim");
+# tanpa ini nama project/network/volume diambil dari nama folder dan sulit dibaca.
+name: pos-hakim
+
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: pos_hakim
+      POSTGRES_DB: pos_hakim
+      # Nilai cadangan hanya untuk belajar di mesin sendiri. Ganti lewat variabel
+      # lingkungan DB_PASSWORD sebelum dipakai di server mana pun.
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-poshakim_dev}
+    volumes:
+      # PENTING: mulai image postgres 18, PGDATA ada di /var/lib/postgresql/18/docker,
+      # jadi yang di-mount adalah /var/lib/postgresql. Path lama (/var/lib/postgresql/data)
+      # membuat container langsung exit.
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pos_hakim -d pos_hakim"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      # initdb saat pertama kali jalan butuh beberapa detik; kegagalan di masa ini tidak dihitung.
+      start_period: 10s
+    restart: unless-stopped
+    # Sengaja tanpa `ports`: database hanya dijangkau lewat network compose,
+    # dan port 5432 host bisa saja sudah dipakai PostgreSQL native.
+
+  app:
+    build:
+      # Context root karena Dockerfile butuh folder frontend/ dan backend/ sekaligus.
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      # Host `db` = nama service di atas (DNS internal compose); 5432 = port di dalam container.
+      # Password tidak boleh mengandung @ : / # ? tanpa di-encode.
+      DATABASE_URL: postgres://pos_hakim:${DB_PASSWORD:-poshakim_dev}@db:5432/pos_hakim
+      TZ: Asia/Jakarta
+      PORT: "3000"
+      TOKEN_TTL_HOURS: "720"
+      LOGIN_MAKS_GAGAL: "10"
+      LOGIN_JENDELA_MENIT: "15"
+      # HOST sengaja tidak diset: server.js default 0.0.0.0, wajib agar trafik dari luar container masuk.
+    ports:
+      # "host:container". 8080 di host dipakai karena port 3000 kemungkinan sedang dipakai
+      # `npm run dev`; ubah ke "3000:3000" bila port itu kosong.
+      - "8080:3000"
+    depends_on:
+      db:
+        # Menunggu database benar-benar menerima koneksi, bukan hanya container-nya dibuat.
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  # Volume bernama; data selamat dari `docker compose down` (hilang hanya dengan `-v`).
+  pgdata:

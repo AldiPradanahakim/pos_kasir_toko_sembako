@@ -320,6 +320,34 @@ diperlukan HTTPS (misalnya lewat reverse proxy) atau akses tetap melalui `localh
 
 ---
 
+## Aplikasi Android (APK)
+
+Folder `mobile/` membungkus hasil build `frontend/` menjadi aplikasi Android dengan Capacitor.
+Logika kasir tidak ditulis ulang — kode yang sama, hanya asetnya dibungkus WebView.
+
+Kapan perlu APK: aplikasi harus dibagikan sebagai berkas `.apk` / masuk Play Store, atau perangkat
+tidak bisa membuka alamat HTTPS sehingga server toko hanya dijangkau lewat IP LAN
+(`http://192.168.1.10:3000`). Kalau server sudah punya domain HTTPS, PWA di atas cukup.
+
+```
+cd mobile
+npm install      # sekali saja
+npm run apk      # build frontend → salin ke www/ → cap sync → assembleDebug
+```
+
+Hasilnya `mobile/android/app/build/outputs/apk/debug/app-debug.apk`, pasang dengan
+`adb install -r android/app/build/outputs/apk/debug/app-debug.apk`.
+
+Untuk APK yang dibagikan: `npm run apk:release` → `mobile/android/app/build/outputs/apk/release/app-release.apk`,
+sudah ditandatangani selama `mobile/android/keystore.properties` ada. Keystore itu **wajib
+dicadangkan** — tanpanya APK tidak bisa diperbarui. Jangan di-commit.
+
+Prasyarat build: **JDK 21**, **Android SDK platform 35 + build-tools 35**, Node 20+.
+Detail alamat server, CORS, tanda tangan rilis, dan perbedaan perilaku dibanding versi web ada di
+[`mobile/README.md`](mobile/README.md).
+
+---
+
 ## Akun Pertama & Kebijakan Password
 
 **Tidak ada password bawaan.** `npm run seed` membuat akun `superadmin` dengan password **acak 20
@@ -505,7 +533,9 @@ GRANT ALL ON SCHEMA public TO pos_hakim;
 ```
 
 **3. Port 3000 atau 5173 sudah dipakai**
-Gejalanya `EADDRINUSE`. Cari proses yang memakainya, lalu hentikan:
+Gejalanya `EADDRINUSE` (backend) atau `Port 5173 is already in use` (frontend — Vite sekarang
+berhenti, tidak pindah diam-diam ke 5174). Sering penyebabnya Vite proyek Laragon lain yang sudah
+lama jalan di 5173; browser lalu menampilkan aplikasi yang salah. Cari proses yang memakainya, lalu hentikan:
 
 ```powershell
 Get-NetTCPConnection -State Listen -LocalPort 3000,5173 | Select-Object LocalPort,OwningProcess

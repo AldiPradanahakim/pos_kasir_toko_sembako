@@ -1,0 +1,141 @@
+# Aplikasi Android (Capacitor)
+
+Folder ini membungkus aplikasi web di `../frontend` menjadi aplikasi Android yang bisa dipasang
+di HP/tablet tanpa browser. Seluruh logika kasir tetap kode yang sama — tidak ada fitur yang
+ditulis ulang di sini.
+
+**Kapan perlu ini, kapan cukup PWA?** PWA (lihat `../README.md`, bagian *Install PWA ke Desktop*)
+sudah bisa dipasang di layar utama Android dan bekerja offline. APK dipakai bila:
+
+- aplikasi harus muncul di Play Store / dibagikan sebagai berkas `.apk`, atau
+- perangkat tidak bisa membuka alamat HTTPS (misalnya server toko hanya di IP LAN `http://192.168.1.10:3000`).
+
+Keduanya memakai database lokal yang sama (IndexedDB/Dexie), jadi transaksi tetap tercatat saat
+internet mati dan tersinkron saat server terjangkau lagi.
+
+## Prasyarat
+
+| Kebutuhan | Versi | Catatan |
+|---|---|---|
+| JDK | 21 | Gradle 8.11 mewajibkan Java 17+; template Capacitor memakai Java 21 |
+| Android SDK | platform 35, build-tools 35 | `local.properties` menunjuk `sdk.dir`; Capacitor 7 memakai `compileSdk 35` |
+| Node | 20+ | sama dengan frontend/backend |
+
+Variabel lingkungan tidak perlu diisi — `sdk.dir` dibaca dari `android/local.properties`.
+Kalau SDK ada di tempat lain, ubah satu baris itu.
+
+## Membangun APK
+
+```bash
+cd mobile
+npm install          # sekali saja
+npm run apk          # build web → salin ke www/ → cap sync → assembleDebug
+```
+
+Hasilnya:
+
+```
+mobile/android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+Pasang ke perangkat yang terhubung lewat USB:
+
+```bash
+adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+Perintah lain:
+
+| Perintah | Isi |
+|---|---|
+| `npm run www` | hanya menyalin `../frontend/dist` ke `www/` (tanpa build ulang frontend) |
+| `npm run sync` | build frontend + salin + `cap sync android` |
+| `npm run apk:release` | `assembleRelease` — **belum ditandatangani**, lihat bagian Rilis di bawah |
+| `npm run buka` | buka proyek di Android Studio |
+
+`www/` dan `android/app/src/main/assets/public/` adalah hasil salinan; jangan diedit tangan.
+
+## Alamat server
+
+Di browser, halaman dan API satu origin sehingga aplikasi cukup memanggil `/api/...`. Di APK,
+aset dibungkus di dalam aplikasi dan dilayani WebView dari origin `https://localhost`, jadi server
+toko harus ditulis lengkap.
+
+- **Saat pertama dibuka**, layar login menampilkan kolom **Alamat server**. Isi sekali, misalnya
+  `https://pos.tokohakim.id` atau `http://192.168.1.10:3000`. Disimpan di `localStorage`
+  (`th_server`) milik aplikasi itu saja.
+- **Mengubahnya nanti**: menu **Pengaturan** → kartu **Alamat Server Aplikasi** → *Simpan & muat ulang*.
+  Sesi lama dihapus karena token milik server lama tidak berlaku di server baru.
+
+Alamat harus diawali `http://` atau `https://`; aplikasi menolak menyimpan yang lain.
+
+**CORS.** Karena permintaan lintas origin, backend mengizinkan tepat tiga origin WebView
+(`https://localhost`, `capacitor://localhost`, `ionic://localhost`) — lihat `backend/src/app.js`
+(`ASAL_NATIVE`, `corsNative`). Preflight `OPTIONS` dijawab sebelum rute ber-autentikasi, karena
+setiap panggilan membawa header `Authorization`. Origin lain tetap tidak mendapat header CORS.
+
+**HTTP tanpa TLS.** `android:usesCleartextTraffic="true"` di
+`android/app/src/main/AndroidManifest.xml` membuat `http://192.168.x.x` bisa dipakai. Ini pilihan
+praktis untuk server di dalam toko; untuk akses lewat internet tetap pakai HTTPS.
+
+## Login dan sesi
+
+Perilaku sama dengan web: tanpa centang **Ingat saya**, password harus diketik ulang setiap
+aplikasi dibuka. Di perangkat kasir milik toko, centang itu supaya kasir tidak mengetik password
+tiap pagi. Logout menghapus centang tersebut.
+
+## Yang berbeda dari versi web
+
+- **Service worker dibuang.** `scripts/siapkan-www.mjs` menghapus `sw.js`, `registerSW.js`, dan
+  `workbox-*` dari `www/`, juga tag pendaftarnya di `index.html`. Di WebView semua aset sudah
+  lokal; cache service worker justru membuat APK versi lama tetap tampil setelah APK baru dipasang.
+- **Manifest PWA dibuang** dari `www/index.html` karena tidak ada "install" di dalam WebView.
+- **Scan Nota (OCR)** tetap bekerja: worker Tesseract dan data bahasa ikut di `www/ocr/`
+  (~9 MB), tidak diunduh saat pertama dipakai seperti di web.
+
+## Ikon dan splash
+
+`scripts/gen-android-icons.mjs` membuat ikon launcher, adaptive icon, dan splash dari desain yang
+sama dengan ikon PWA (huruf **TH** putih di teal `#0f766e`). Jalankan ulang setelah desain berubah:
+
+```bash
+node scripts/gen-android-icons.mjs
+```
+
+`sharp` dipinjam dari `../frontend/node_modules`, jadi tidak dipasang dua kali.
+
+## Rilis
+
+`npm run apk:release` menandatangani APK bila `android/keystore.properties` ada. Berkas itu sudah
+dibuat di mesin ini bersama `android/toko-hakim.jks`; keduanya **tidak ikut repo** (`.gitignore`).
+Hasilnya:
+
+```
+mobile/android/app/build/outputs/apk/release/app-release.apk
+```
+
+Tanpa `keystore.properties` perintah yang sama tetap jalan, tetapi menghasilkan
+`app-release-unsigned.apk` yang tidak bisa dipasang — berguna hanya untuk memeriksa build.
+
+**Cadangkan `android/toko-hakim.jks` + `android/keystore.properties` sekarang.** Kalau keduanya
+hilang, aplikasi yang sudah terpasang tidak bisa diperbarui lewat jalur yang sama; pengguna harus
+mencopot pemasangan dulu. Simpan di dua tempat, jangan di repo, jangan di folder yang ikut sinkron
+publik.
+
+Setiap rilis baru: naikkan `versionCode` (bilangan bulat, wajib naik) dan `versionName` di
+`android/app/build.gradle` → `defaultConfig`.
+
+Periksa tanda tangan sebelum dibagikan:
+
+```bash
+"$ANDROID_SDK/build-tools/35.0.1/apksigner.bat" verify --print-certs \
+  android/app/build/outputs/apk/release/app-release.apk
+```
+
+Sertifikat yang dipakai sekarang: `CN=Toko Hakim, O=Toko Hakim, C=ID`, SHA-256
+`ca25daed29952ed51cf501dfe64eea99a829ade79c39914185cd0e1d23dc8353`.
+
+## iOS
+
+Belum disiapkan. Proyek iOS hanya bisa dibuat di macOS: `npm install @capacitor/ios`, lalu
+`npx cap add ios`. Kode frontend sudah siap (alamat server dan CORS tidak bergantung platform).
