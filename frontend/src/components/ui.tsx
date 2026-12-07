@@ -3,6 +3,7 @@ import {
   useEffect,
   useId,
   useRef,
+  useState,
   type ButtonHTMLAttributes,
   type InputHTMLAttributes,
   type ReactNode,
@@ -80,6 +81,75 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
     />
   );
 });
+
+/**
+ * Input password dengan tombol mata untuk melihat isi yang sedang diketik.
+ *
+ * Satu komponen untuk semua kolom password di aplikasi (masuk, ganti password wajib, ubah
+ * pengguna) supaya perilakunya sama. Tombolnya `type="button"` — tanpa itu ia ikut mengirim
+ * form saat disentuh. Area sentuh 44px (`min-h-sentuh`) sesuai aturan tombol di aplikasi ini,
+ * dan `aria-pressed` memberi tahu pembaca layar keadaan kolomnya.
+ *
+ * Nilai `type` dari pemanggil sengaja ditimpa: kolom ini yang menentukan antara `password`
+ * dan `text`, jadi tidak boleh ada dua sumber kebenaran.
+ */
+export const InputPassword = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(
+  function InputPassword({ className = '', ...props }, ref) {
+    const [tampil, setTampil] = useState(false);
+    const label = tampil ? 'Sembunyikan password' : 'Tampilkan password';
+    return (
+      <div className="relative">
+        <Input
+          {...props}
+          ref={ref}
+          type={tampil ? 'text' : 'password'}
+          // pr-12: ruang untuk tombol mata agar teks panjang tidak tertutup ikon.
+          className={`pr-12 ${className}`}
+        />
+        <button
+          type="button"
+          onClick={() => setTampil((v) => !v)}
+          aria-label={label}
+          aria-pressed={tampil}
+          title={label}
+          className="absolute inset-y-0 right-0 flex w-12 items-center justify-center rounded-r-md text-slate-500 hover:text-slate-700 focus:outline-none focus-visible:ring-1 focus-visible:ring-teal-600"
+        >
+          {tampil ? (
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="h-5 w-5"
+            >
+              <path d="M3 3l18 18" />
+              <path d="M10.6 10.6a2 2 0 0 0 2.8 2.8" />
+              <path d="M9.4 5.4A9.7 9.7 0 0 1 12 5c5 0 8.5 4.5 9.5 7a12.4 12.4 0 0 1-2.2 3" />
+              <path d="M6.3 6.8C4.6 8.1 3.4 9.8 2.5 12c1 2.5 4.5 7 9.5 7 1.6 0 3-.4 4.2-1.1" />
+            </svg>
+          ) : (
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="h-5 w-5"
+            >
+              <path d="M2.5 12c1-2.5 4.5-7 9.5-7s8.5 4.5 9.5 7c-1 2.5-4.5 7-9.5 7s-8.5-4.5-9.5-7Z" />
+              <circle cx="12" cy="12" r="3" />
+            </svg>
+          )}
+        </button>
+      </div>
+    );
+  },
+);
 
 /**
  * Input rupiah: yang TERBACA selalu bertitik ribuan ("10.000", "1.000", "100.000").

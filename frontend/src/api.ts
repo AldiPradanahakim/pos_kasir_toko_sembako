@@ -6,6 +6,34 @@ export const USER_KEY = 'th_user';
  * sementara muat ulang halaman tidak memaksa mengetik kredensial lagi. Lihat store.ts.
  */
 export const TERBUKA_KEY = 'th_terbuka';
+/**
+ * Penanda di localStorage: pengguna mencentang "Ingat saya" saat login terakhir.
+ * Bedanya dengan TERBUKA_KEY hanya soal umur: sessionStorage hilang saat browser/PWA ditutup,
+ * localStorage bertahan. Artinya perangkat ini boleh membuka sesi tersimpan tanpa mengetik
+ * password lagi — kenyamanan yang justru dibutuhkan perangkat kasir milik toko sendiri.
+ */
+export const INGAT_KEY = 'th_ingat';
+/**
+ * Alamat server POS di aplikasi Android/iOS (Capacitor). Di browser web selalu kosong:
+ * halaman dan API satu origin, jadi cukup path relatif. Di APK, aset ikut dibungkus
+ * sehingga server harus ditulis lengkap dan disimpan per perangkat — toko bisa memakai
+ * domain (https://pos.tokohakim.id) atau IP LAN (http://192.168.1.10:3000).
+ */
+export const SERVER_KEY = 'th_server';
+
+/** Alamat server yang dipakai sekarang: pilihan pengguna, lalu bawaan saat build, lalu ''. */
+export function alamatServer(): string {
+  const disimpan = localStorage.getItem(SERVER_KEY)?.trim();
+  const bawaan = (import.meta.env.VITE_API_BASE as string | undefined)?.trim() ?? '';
+  // Garis miring di ujung akan membuat "/api/…" jadi "//api/…"; beberapa server proxy menolaknya.
+  return (disimpan || bawaan).replace(/\/+$/, '');
+}
+
+export function simpanAlamatServer(url: string): void {
+  const bersih = url.trim().replace(/\/+$/, '');
+  if (bersih) localStorage.setItem(SERVER_KEY, bersih);
+  else localStorage.removeItem(SERVER_KEY);
+}
 
 export class ApiError extends Error {
   status: number;
@@ -43,7 +71,12 @@ async function request<T>(path: string, opts: Options = {}): Promise<T> {
   const ctrl = opts.timeoutMs ? new AbortController() : null;
   const timer = ctrl ? setTimeout(() => ctrl.abort(), opts.timeoutMs) : null;
   try {
-    res = await fetch(`/api${path}`, { method: opts.method ?? 'GET', headers, body, signal: ctrl?.signal });
+    res = await fetch(`${alamatServer()}/api${path}`, {
+      method: opts.method ?? 'GET',
+      headers,
+      body,
+      signal: ctrl?.signal,
+    });
   } catch {
     throw new ApiError(0, 'Tidak dapat menghubungi server. Periksa koneksi.');
   } finally {
@@ -106,7 +139,7 @@ export const api = {
 
 async function unduhBerkas(path: string, namaBerkas: string): Promise<void> {
   const token = localStorage.getItem(TOKEN_KEY);
-  const res = await fetch(`/api${path}`, {
+  const res = await fetch(`${alamatServer()}/api${path}`, {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
   if (!res.ok) {

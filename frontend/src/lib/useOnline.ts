@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { alamatServer } from '../api';
 
 /**
  * Status "Online" = jaringan perangkat ada DAN server benar-benar menjawab.
@@ -41,7 +42,7 @@ async function denyut() {
   try {
     // `cache: 'no-store'` supaya service worker tidak menjawab dari cache: yang diuji
     // adalah server, bukan isi cache.
-    const res = await fetch('/api/health', {
+    const res = await fetch(`${alamatServer()}/api/health`, {
       cache: 'no-store',
       signal: AbortSignal.timeout(BATAS_DENYUT_MS),
     });
