@@ -162,13 +162,22 @@ router.post('/debts', async (req, res) => {
 });
 
 /**
- * PUT bisa sekadar mengubah data, atau mencatat pembayaran lewat `dibayar`.
- * `dibayar` di sini adalah TOTAL yang sudah dibayar (bukan tambahan), dan status
- * otomatis jadi 'lunas' begitu dibayar >= jumlah.
+ * PUT hanya mengubah DATA bon: tipe, pihak, jumlah, jatuh tempo, keterangan.
+ *
+ * `dibayar` sengaja TIDAK bisa diubah di sini. Dulu bisa, dan itu jalur pintas: bon 100.000
+ * di-PUT `{dibayar: 100000}` jadi `lunas` tanpa satu pun baris `debt_payments` dan tanpa uang
+ * masuk buku kas. Pelunasan hanya lewat `POST /debts/:id/bayar`, satu-satunya jalur yang
+ * mencatat riwayat cicilan sekaligus baris kas — sehingga piutang dan kas selalu cocok.
  */
 router.put('/debts/:id', requireSuperadmin, async (req, res) => {
   const id = toInt(req.params.id);
   if (id === null) throw new ApiError(404, 'Hutang/piutang tidak ditemukan');
+  if (req.body?.dibayar !== undefined && req.body?.dibayar !== null) {
+    throw new ApiError(
+      422,
+      'dibayar tidak bisa diubah di sini. Catat pelunasan lewat tombol Bayar agar kas dan riwayatnya ikut tercatat.',
+    );
+  }
 
   const row = await tx(async (c) => {
     const { rows: found } = await c.query('SELECT id, jumlah, dibayar FROM debts WHERE id = $1 FOR UPDATE', [id]);
@@ -182,23 +191,37 @@ router.put('/debts/:id', requireSuperadmin, async (req, res) => {
       throw new ApiError(422, 'jumlah harus bilangan bulat lebih dari 0');
     }
 
-    const dibayar = req.body?.dibayar === undefined ? null : toInt(req.body.dibayar);
-    if (req.body?.dibayar !== undefined && (dibayar === null || dibayar < 0)) {
-      throw new ApiError(422, 'dibayar harus bilangan bulat >= 0');
-    }
-
     const jatuhTempo = req.body?.jatuh_tempo === undefined ? null : dateOrNull(req.body.jatuh_tempo);
     if (req.body?.jatuh_tempo !== undefined && req.body?.jatuh_tempo !== null && req.body?.jatuh_tempo !== '' && !jatuhTempo) {
       throw new ApiError(422, 'jatuh_tempo tidak valid (YYYY-MM-DD)');
     }
 
     const jumlahAkhir = jumlah ?? found[0].jumlah;
-    const dibayarAkhir = dibayar ?? found[0].dibayar;
-    if (dibayarAkhir > jumlahAkhir) throw new ApiError(422, 'dibayar tidak boleh lebih besar dari jumlah');
+    // Yang sudah dibayar tetap: tidak boleh turun di bawahnya, dan jumlah baru tidak boleh
+    // lebih kecil dari uang yang sudah diterima.
+    const dibayarAkhir = found[0].dibayar;
+    if (dibayarAkhir > jumlahAkhir) {
+      throw new ApiError(
+        422,
+        `Jumlah tidak boleh lebih kecil dari yang sudah dibayar (${dibayarAkhir})`,
+      );
+    }
 
     const statusInput = req.body?.status === undefined ? null : toStr(req.body.status);
     if (statusInput !== null && statusInput !== 'belum' && statusInput !== 'lunas') {
       throw new ApiError(422, "status harus 'belum' atau 'lunas'");
+    }
+    // Status bukan tombol: ia hanya cermin dari uang yang benar-benar diterima. Tanpa ini,
+    // `{status:'lunas'}` melunasi bon tanpa pelunasan dan tanpa baris kas — lubang yang sama
+    // dengan `dibayar`, hanya lewat pintu lain.
+    const statusAkhir = dibayarAkhir >= jumlahAkhir ? 'lunas' : 'belum';
+    if (statusInput !== null && statusInput !== statusAkhir) {
+      throw new ApiError(
+        422,
+        statusAkhir === 'lunas'
+          ? 'Bon ini sudah lunas; status tidak perlu diubah.'
+          : 'Status lunas hanya bisa lewat tombol Bayar, supaya kas dan riwayatnya ikut tercatat.',
+      );
     }
 
     const { rows } = await c.query(
@@ -221,7 +244,7 @@ router.put('/debts/:id', requireSuperadmin, async (req, res) => {
         req.body?.jatuh_tempo === null || req.body?.jatuh_tempo === '' ? null : jatuhTempo,
         req.body?.keterangan !== undefined,
         toStr(req.body?.keterangan),
-        statusInput ?? (dibayarAkhir >= jumlahAkhir ? 'lunas' : 'belum'),
+        statusAkhir,
         id,
       ],
     );
@@ -235,11 +258,25 @@ router.put('/debts/:id', requireSuperadmin, async (req, res) => {
   res.json(row);
 });
 
+/**
+ * Hapus bon beserta baris kas pelunasannya. `debt_payments` sudah ikut terhapus lewat
+ * `ON DELETE CASCADE`, tetapi `cash_flows` tidak punya FK ke `debts` — tanpa sapuan ini,
+ * uang pelunasan tetap tercatat untuk piutang yang sudah tidak ada dan buku kas tidak bisa
+ * direkonsiliasi. `sales.js` sudah melakukan hal yang sama untuk hapus transaksi.
+ */
 router.delete('/debts/:id', requireSuperadmin, async (req, res) => {
   const id = toInt(req.params.id);
   if (id === null) throw new ApiError(404, 'Hutang/piutang tidak ditemukan');
-  const { rowCount } = await q('DELETE FROM debts WHERE id = $1', [id]);
+
+  const rowCount = await tx(async (c) => {
+    const { rows } = await c.query('SELECT id FROM debts WHERE id = $1 FOR UPDATE', [id]);
+    if (!rows.length) return 0;
+    await c.query("DELETE FROM cash_flows WHERE ref_type = 'debt' AND ref_id = $1", [id]);
+    await c.query('DELETE FROM debts WHERE id = $1', [id]);
+    return 1;
+  });
   if (!rowCount) throw new ApiError(404, 'Hutang/piutang tidak ditemukan');
+
   await audit(req, 'debts.delete', 'debts', id);
   res.json({ ok: true });
 });

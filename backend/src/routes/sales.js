@@ -106,6 +106,11 @@ router.post('/sales', async (req, res) => {
   if (toStr(req.body?.metode_bayar) !== 'tunai') throw new ApiError(422, "metode_bayar harus 'tunai'");
 
   const namaPelanggan = toStr(req.body?.nama_pelanggan);
+  // Nama pelanggan jadi baris master `customers` yang belum punya halaman edit; tanpa batas
+  // panjang, 5.000 karakter dari API langsung masuk permanen dan sulit dibersihkan.
+  if (namaPelanggan && namaPelanggan.length > 100) {
+    throw new ApiError(422, 'Nama pelanggan maksimal 100 karakter');
+  }
   // Bon = pelanggan berutang sisa. Nama wajib supaya piutangnya bisa ditagih ke orang.
   const bon = toBool(req.body?.bon, false);
   if (bon && !namaPelanggan) throw new ApiError(422, 'Nama pelanggan wajib diisi untuk transaksi bon');
@@ -235,11 +240,23 @@ router.post('/sales', async (req, res) => {
 
     // Shift kasir yang sedang terbuka: penjualan (dan kasnya) menempel ke situ supaya
     // tutup kas bisa membandingkan uang fisik dengan yang seharusnya ada.
+    //
+    // `FOR UPDATE` penting, bukan hiasan: tanpa kunci, tutup kas yang berjalan bersamaan
+    // membaca kas sebelum penjualan ini commit, lalu penjualan lolos dengan `shift_id` yang
+    // shiftnya sudah tertutup — uangnya tidak masuk rekap mana pun. Dengan kunci, salah satu
+    // menunggu: kalau tutup kas menang, penjualan ini melihat `ditutup_pada` sudah terisi.
     const { rows: shiftRows } = await c.query(
-      'SELECT id FROM shifts WHERE user_id = $1 AND ditutup_pada IS NULL',
+      'SELECT id, ditutup_pada FROM shifts WHERE user_id = $1 AND ditutup_pada IS NULL FOR UPDATE',
       [req.user.id],
     );
     const shiftId = shiftRows[0]?.id ?? null;
+    // Kasir wajib buka kas dulu. Aturan ini dulu hanya ada di layar Kasir (Kasir.tsx), jadi
+    // API langsung dan sync offline tetap bisa menjual tanpa shift — uangnya lalu tidak bisa
+    // dipertanggungjawabkan saat tutup kas. Superadmin dikecualikan: ia mencatat data historis
+    // dan tidak memegang laci.
+    if (!shiftId && req.user.role === 'kasir') {
+      throw new ApiError(422, 'Kas belum dibuka. Buka kas dulu sebelum mencatat penjualan.');
+    }
 
     // Bon: pelanggan dicari dari nama (tanpa beda huruf besar/kecil), dibuat kalau belum ada.
     let customerId = null;

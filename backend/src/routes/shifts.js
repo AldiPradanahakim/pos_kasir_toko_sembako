@@ -26,14 +26,19 @@ const RINCIAN_COLS = `cf.id, cf.tipe, cf.kategori, cf.jumlah, cf.keterangan, cf.
 const SHIFT_COLS = `sh.id, sh.user_id, u.name AS user_name, sh.dibuka_pada, sh.modal_awal,
                     sh.ditutup_pada, sh.uang_fisik, sh.selisih, sh.catatan`;
 
-/** Ringkasan satu shift: kas seharusnya, jumlah transaksi, dan omset shift itu. */
-async function rekapShift(shiftId, modalAwal) {
-  const { rows: kas } = await q(
+/**
+ * Ringkasan satu shift: kas seharusnya, jumlah transaksi, dan omset shift itu.
+ * `c` boleh client transaksi; dipakai tutup kas supaya rekap dibaca setelah baris shift
+ * terkunci, bukan lewat pool yang bisa melihat keadaan sebelum penjualan terakhir commit.
+ */
+async function rekapShift(shiftId, modalAwal, c = null) {
+  const db = c ?? { query: q };
+  const { rows: kas } = await db.query(
     `SELECT ${RUMUS_MASUK} AS kas_masuk, ${RUMUS_KELUAR} AS kas_keluar
        FROM cash_flows cf WHERE cf.shift_id = $1`,
     [shiftId],
   );
-  const { rows: jual } = await q(
+  const { rows: jual } = await db.query(
     `SELECT COUNT(*) AS transaksi, COALESCE(SUM(s.total), 0) AS omzet,
             COALESCE((SELECT SUM(si.qty) FROM sale_items si
                         JOIN sales s2 ON s2.id = si.sale_id
@@ -125,24 +130,44 @@ router.post('/shifts/buka', async (req, res) => {
   res.status(201).json(await shiftAktif(req.user.id));
 });
 
+/**
+ * Tutup kas. Dijalankan dalam satu transaksi dengan baris shift dikunci `FOR UPDATE`:
+ * tanpa kunci, penjualan yang commit di antara "baca rekap" dan "tandai tutup" akan menempel
+ * ke shift yang baru saja ditutup, dan uangnya hilang dari rekap mana pun.
+ */
 router.post('/shifts/tutup', async (req, res) => {
   const uangFisik = toInt(req.body?.uang_fisik);
   if (uangFisik === null || uangFisik < 0) throw new ApiError(422, 'uang_fisik harus bilangan bulat >= 0');
+  const catatan = toStr(req.body?.catatan);
 
-  const aktif = await shiftAktif(req.user.id);
-  if (!aktif) throw new ApiError(422, 'Kas belum dibuka');
+  const hasil = await tx(async (c) => {
+    // Kunci baris shift lebih dulu; penjualan yang sedang berjalan (sales.js) memakai kunci
+    // yang sama, jadi keduanya berbaris rapi, bukan saling menyalip.
+    const { rows } = await c.query(
+      `SELECT ${SHIFT_COLS} FROM shifts sh JOIN users u ON u.id = sh.user_id
+        WHERE sh.user_id = $1 AND sh.ditutup_pada IS NULL
+        FOR UPDATE OF sh`,
+      [req.user.id],
+    );
+    if (!rows.length) throw new ApiError(422, 'Kas belum dibuka');
 
-  const selisih = uangFisik - aktif.kas_seharusnya;
-  await q(
-    `UPDATE shifts SET ditutup_pada = now(), uang_fisik = $1, selisih = $2, catatan = COALESCE($3, catatan)
-      WHERE id = $4`,
-    [uangFisik, selisih, toStr(req.body?.catatan), aktif.id],
-  );
-  await audit(req, 'shifts.tutup', 'shifts', aktif.id, {
-    uang_fisik: uangFisik, kas_seharusnya: aktif.kas_seharusnya, selisih,
+    const shift = rows[0];
+    const rekap = await rekapShift(shift.id, shift.modal_awal, c);
+    const selisih = uangFisik - rekap.kas_seharusnya;
+
+    await c.query(
+      `UPDATE shifts SET ditutup_pada = now(), uang_fisik = $1, selisih = $2, catatan = COALESCE($3, catatan)
+        WHERE id = $4`,
+      [uangFisik, selisih, catatan, shift.id],
+    );
+    return { id: shift.id, selisih, kasSeharusnya: rekap.kas_seharusnya };
   });
 
-  res.json(await shiftLengkap(aktif.id));
+  await audit(req, 'shifts.tutup', 'shifts', hasil.id, {
+    uang_fisik: uangFisik, kas_seharusnya: hasil.kasSeharusnya, selisih: hasil.selisih,
+  });
+
+  res.json(await shiftLengkap(hasil.id));
 });
 
 /**
