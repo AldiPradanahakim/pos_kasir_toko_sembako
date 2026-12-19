@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useRef, useState } from 'react';
-import { api } from '../api';
+import { alamatServer, api, simpanAlamatServer } from '../api';
 import {
   Alert,
   Badge,
@@ -17,6 +17,7 @@ import { bacaSettings, db } from '../db';
 import { gantiPasswordSendiri } from '../lib/authLocal';
 import { buatPaketBackup, pulihkanPaketBackup } from '../lib/backup';
 import { simpanTeks } from '../lib/berkas';
+import { diAplikasiNative } from '../lib/native';
 import { dekripsiBackup, enkripsiBackup, validasiPassword } from '../lib/security';
 import { useAuth } from '../store';
 
@@ -31,12 +32,17 @@ export default function Pengaturan() {
   const jmlUser = useLiveQuery(() => db.users.count(), [], 0);
   const jmlTransaksi = useLiveQuery(() => db.sales.count(), [], 0);
 
+  const native = diAplikasiNative();
   const [tokoNama, setTokoNama] = useState('');
   const [alamat, setAlamat] = useState('');
   const [telepon, setTelepon] = useState('');
   const [error, setError] = useState('');
   const [sukses, setSukses] = useState('');
   const [loading, setLoading] = useState(false);
+
+  const [serverAi, setServerAi] = useState(() => alamatServer());
+  const [errorServerAi, setErrorServerAi] = useState('');
+  const [suksesServerAi, setSuksesServerAi] = useState('');
 
   const [lama, setLama] = useState('');
   const [baru, setBaru] = useState('');
@@ -64,6 +70,22 @@ export default function Pengaturan() {
     setAlamat(setting?.alamat ?? '');
     setTelepon(setting?.telepon ?? '');
   }, [setting?.toko_nama, setting?.alamat, setting?.telepon]);
+
+  function simpanServerAi(e: React.FormEvent) {
+    e.preventDefault();
+    setErrorServerAi('');
+    setSuksesServerAi('');
+    const alamatServerAi = serverAi.trim().replace(/\/+$/, '');
+    if (alamatServerAi && !/^https?:\/\/[^/]+/i.test(alamatServerAi)) {
+      setErrorServerAi('Alamat server harus diawali http:// atau https://, contoh http://192.168.1.10:3000');
+      return;
+    }
+    simpanAlamatServer(alamatServerAi);
+    setServerAi(alamatServer());
+    setSuksesServerAi(
+      alamatServerAi ? 'Alamat server Scan Nota (AI) tersimpan.' : 'Alamat server Scan Nota (AI) dikosongkan.',
+    );
+  }
 
   async function simpan(e: React.FormEvent) {
     e.preventDefault();
@@ -199,6 +221,38 @@ export default function Pengaturan() {
       />
       {error && <Alert>{error}</Alert>}
       {sukses && <Alert tone="sukses">{sukses}</Alert>}
+
+      {native && (
+        <Card
+          title="Server Scan Nota (AI)"
+          description="Opsional; hanya dipakai untuk membaca nota tulisan tangan dengan Gemini."
+        >
+          <form onSubmit={simpanServerAi} className="space-y-3">
+            <p className="text-xs leading-5 text-slate-600">
+              Scan Nota (AI) membutuhkan backend Express yang berjalan dengan <code>GEMINI_API_KEY</code>. Di APK,
+              isi alamat server yang bisa dijangkau HP, misalnya <code>http://192.168.1.10:3000</code> atau{' '}
+              <code>https://pos.tokohakim.id</code>. Data kasir lain tetap tersimpan lokal.
+            </p>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+              <div className="flex-1">
+                <Label>Alamat server</Label>
+                <Input
+                  value={serverAi}
+                  onChange={(e) => setServerAi(e.target.value)}
+                  placeholder="http://192.168.1.10:3000"
+                  inputMode="url"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                />
+              </div>
+              <Button type="submit">Simpan Alamat</Button>
+            </div>
+            {errorServerAi && <Alert>{errorServerAi}</Alert>}
+            {suksesServerAi && <Alert tone="sukses">{suksesServerAi}</Alert>}
+          </form>
+        </Card>
+      )}
 
       <Card title="Identitas Toko" description="Tampil di struk dan laporan.">
         <form onSubmit={simpan} className="space-y-3">

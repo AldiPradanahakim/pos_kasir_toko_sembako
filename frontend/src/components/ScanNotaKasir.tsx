@@ -1,8 +1,9 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { api } from '../api';
+import { alamatServer, api, simpanAlamatServer } from '../api';
 import { db } from '../db';
 import { rupiah } from '../lib/format';
+import { diAplikasiNative } from '../lib/native';
 import {
   bacaDaftarAlias,
   daftarSatuan,
@@ -49,7 +50,7 @@ export default function ScanNotaKasir({
   open,
   onTutup,
   produk,
-  awalMode = 'lokal',
+  awalMode = 'ai',
   onMasukkan,
 }: {
   open: boolean;
@@ -62,7 +63,10 @@ export default function ScanNotaKasir({
 }) {
   const satuanMaster = useLiveQuery(() => db.units.toArray(), [], [] as Unit[]);
 
+  const native = useMemo(() => diAplikasiNative(), []);
   const [mode, setMode] = useState<ModeScanNota>(awalMode);
+  const [serverAi, setServerAi] = useState(() => alamatServer());
+  const [errorServerAi, setErrorServerAi] = useState('');
   const [berkas, setBerkas] = useState<File | null>(null);
   const [pratinjau, setPratinjau] = useState('');
   const [menyeret, setMenyeret] = useState(false);
@@ -121,6 +125,8 @@ export default function ScanNotaKasir({
   useEffect(() => {
     aiReqRef.current += 1;
     setMode(awalMode);
+    setServerAi(alamatServer());
+    setErrorServerAi('');
     setBerkas(null);
     setTeks('');
     setTeksManual('');
@@ -146,6 +152,17 @@ export default function ScanNotaKasir({
     setMemprosesAi(false);
   }
 
+  function simpanServerAi() {
+    const alamat = serverAi.trim().replace(/\/+$/, '');
+    if (alamat && !/^https?:\/\/[^/]+/i.test(alamat)) {
+      setErrorServerAi('Alamat server harus diawali http:// atau https://, contoh http://192.168.1.10:3000');
+      return;
+    }
+    simpanAlamatServer(alamat);
+    setServerAi(alamatServer());
+    setErrorServerAi('');
+  }
+
   function pilihBerkas(f: File | null | undefined) {
     if (!f) return;
     if (!berkasGambar(f)) {
@@ -165,6 +182,19 @@ export default function ScanNotaKasir({
     if (!berkasGambar(f)) {
       setError(PESAN_BUKAN_GAMBAR);
       return;
+    }
+    // Di APK, kasir sering mengetik alamat lalu langsung memilih foto tanpa menekan
+    // Simpan Alamat; simpan otomatis agar unggahan pertama memakai alamat itu.
+    if (native) {
+      const alamat = serverAi.trim().replace(/\/+$/, '');
+      if (alamat && !/^https?:\/\/[^/]+/i.test(alamat)) {
+        setErrorServerAi('Alamat server harus diawali http:// atau https://, contoh http://192.168.1.10:3000');
+        return;
+      }
+      if (alamat) {
+        simpanAlamatServer(alamat);
+        setServerAi(alamatServer());
+      }
     }
     const reqId = ++aiReqRef.current;
     setError('');
@@ -300,7 +330,7 @@ export default function ScanNotaKasir({
         <p className="text-xs text-slate-600">
           {mode === 'ai'
             ? 'Foto nota tulisan tangan, lalu AI membaca nama barang, qty, dan satuan dan mencocokkannya dengan katalog. Hasil wajib diperiksa sebelum masuk keranjang.'
-            : 'Foto nota belanja, lalu periksa daftar barangnya. Harga mengikuti harga jual master produk.'}
+            : 'OCR perangkat cocok untuk nota cetak/struk dan tetap berjalan offline. Untuk nota tulisan tangan, gunakan tab Scan Nota (AI). Harga mengikuti harga jual master produk.'}
         </p>
 
         <Tabs
@@ -308,7 +338,7 @@ export default function ScanNotaKasir({
           onChange={gantiMode}
           items={[
             { id: 'ai', label: 'Scan Nota (AI)' },
-            { id: 'lokal', label: 'Offline (Perangkat)' },
+            { id: 'lokal', label: 'Offline (OCR)' },
           ]}
         />
 
@@ -409,6 +439,33 @@ export default function ScanNotaKasir({
           </div>
         ) : (
           <div className="space-y-2.5 rounded-lg border border-slate-200 bg-slate-50/40 p-2.5">
+            {native && (
+              <div className="rounded-lg border border-slate-200 bg-white p-2.5">
+                <Label>Server Scan Nota (AI)</Label>
+                <div className="mt-1 flex flex-col gap-2 sm:flex-row">
+                  <Input
+                    value={serverAi}
+                    onChange={(e) => setServerAi(e.target.value)}
+                    placeholder="http://192.168.1.10:3000"
+                    inputMode="url"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    aria-label="Alamat server Scan Nota AI"
+                  />
+                  <Button variant="secondary" onClick={simpanServerAi} className="shrink-0">
+                    Simpan Alamat
+                  </Button>
+                </div>
+                {errorServerAi && <p className="mt-1 text-xs font-medium text-red-700">{errorServerAi}</p>}
+                <p className="mt-1 text-[11px] leading-4 text-slate-600">
+                  {serverAi
+                    ? 'Alamat server AI tersimpan di perangkat ini.'
+                    : 'Belum diatur. Isi alamat backend Express yang menjalankan /api/scan-nota.'}{' '}
+                  Alamat ini hanya dipakai untuk Scan Nota (AI); data kasir tetap tersimpan lokal.
+                </p>
+              </div>
+            )}
             <div className="rounded-lg border-2 border-dashed border-slate-300 bg-white px-3 py-4 text-center">
               <p className="text-xs text-slate-600">
                 Foto nota dengan kamera belakang atau pilih dari galeri. AI langsung membaca setelah foto dipilih.

@@ -1,17 +1,18 @@
 # POS Kasir "Toko Hakim"
 
-Aplikasi kasir (point of sale) untuk toko grosir sembako — **100% offline**. Berjalan penuh di perangkat
+Aplikasi kasir (point of sale) untuk toko grosir sembako — **offline-first**. Berjalan penuh di perangkat
 tanpa server, Vercel, PostgreSQL, Docker, atau koneksi internet. Seluruh data disimpan lokal di perangkat
 memakai **Dexie / IndexedDB** (Browser/WebView); Android memakai APK Capacitor yang membungkus frontend yang sama.
+Scan Nota (AI) adalah fitur opsional yang memerlukan backend Express + Gemini; fitur lain tetap jalan tanpa server.
 
 > Baru pertama kali? Buka [`MULAI-DISINI.md`](MULAI-DISINI.md).
 > Detail teknis offline, backup, dan Android ada di [`docs/OFFLINE.md`](docs/OFFLINE.md).
 
 ## Fitur
 
-Semua fitur berikut tersedia **offline penuh**:
+Semua fitur berikut tersedia **offline penuh** (kecuali Scan Nota AI yang butuh server opsional):
 
-- **Penjualan:** Kasir, Scan Nota (OCR), keranjang, ubah harga dengan alasan, pembayaran tunai, cetak/lihat Struk, Riwayat transaksi.
+- **Penjualan:** Kasir, Scan Nota (AI untuk nota tulisan tangan + OCR offline untuk nota cetak), keranjang, ubah harga dengan alasan, pembayaran tunai, cetak/lihat Struk, Riwayat transaksi.
 - **Kas:** buka/tutup kas dengan modal awal dan uang fisik, Kas Keluar, rekonsiliasi, Riwayat Kas.
 - **Transaksi lain:** Retur, Hutang & Piutang (termasuk bon/pelunasan), Pelanggan, Pembelian.
 - **Stok:** Stok, Stok Scan (OCR nota supplier), Stok Opname, izin jual stok minus per produk.
@@ -26,7 +27,7 @@ Ada dua peran:
 
 ## Data & Penyimpanan
 
-- Database utama adalah **IndexedDB** melalui Dexie; tidak ada panggilan ke `/api` atau server luar. `frontend/src/api.ts` berfungsi sebagai router lokal.
+- Database utama adalah **IndexedDB** melalui Dexie; data kasir tidak memakai `/api` atau server luar. `frontend/src/api.ts` berfungsi sebagai router lokal. Satu-satunya panggilan jaringan opsional adalah `POST /api/scan-nota` (foto nota ke backend Gemini) bila fitur Scan Nota (AI) dipakai.
 - Saat pertama dibuka, aplikasi mengimpor master awal (kategori, satuan, produk) dari `frontend/src/data/seed.json`. Stok awal 0 dan belum ada transaksi.
 - Data **per perangkat** — tidak tersinkron otomatis antar HP/komputer. Pindah perangkat atau memulihkan data dilakukan lewat backup.
 - Menghapus data aplikasi, uninstall APK, atau membersihkan data browser akan menghapus database lokal. Cadangkan rutin.
@@ -67,6 +68,19 @@ npm run dev
 ```
 
 Buka `http://localhost:5173`. Tidak perlu menjalankan backend atau PostgreSQL.
+
+Untuk mencoba **Scan Nota (AI)** di mode pengembangan, jalankan juga backend Express + PostgreSQL
+lalu isi `GEMINI_API_KEY` di `backend/.env`:
+
+```powershell
+npm --prefix backend install
+npm --prefix backend run migrate
+npm --prefix backend run seed
+npm --prefix backend run dev
+```
+
+Vite dev mem-proxy `/api` ke `http://127.0.0.1:3000`, jadi tidak perlu mengatur alamat server di browser.
+Tanpa backend, scan nota tetap bisa memakai tab **Offline (OCR)** atau input manual.
 
 Pemeriksaan build:
 
@@ -115,6 +129,10 @@ npm run apk:release
 - Tanpa keystore: `app-release-unsigned.apk` (tidak bisa dipasang).
 - **Cadangkan keystore dan `keystore.properties` di luar repo; jangan di-commit.**
 
+Di APK, isi alamat backend untuk Scan Nota (AI) lewat **Pengaturan → Server Scan Nota (AI)** atau kolom
+yang muncul di tab **Scan Nota (AI)** saat alamat belum diatur (misalnya `http://192.168.1.10:3000`).
+Alamat ini hanya dipakai untuk scan AI; login dan data kasir tetap lokal.
+
 Detail perintah, emulator, penandatanganan, dan troubleshooting ada di [`docs/OFFLINE.md`](docs/OFFLINE.md).
 
 ## Android: Cetak, Keyboard, dan Logo
@@ -130,7 +148,8 @@ Detail perintah, emulator, penandatanganan, dan troubleshooting ada di [`docs/OF
 | `frontend/` | Aplikasi React + Vite + TypeScript + Dexie. Inti produksi offline. |
 | `mobile/` | Pembungkus Capacitor untuk Android (`www/`, `android/`). |
 | `docs/OFFLINE.md` | Panduan lengkap offline, backup, Android, emulator, cetak, keyboard, dan logo. |
-| `backend/`, `deploy/`, `docker-compose.yaml` | **Legacy/opsional, tidak diperlukan untuk produksi.** Sisa arsitektur server lama; aplikasi produksi tidak terhubung ke sana. |
+| `backend/` | **Opsional:** diperlukan hanya untuk Scan Nota (AI) — endpoint `POST /api/scan-nota` (Express + PostgreSQL + Gemini). Data kasir tetap lokal. |
+| `deploy/`, `docker-compose.yaml` | **Legacy/opsional** untuk menyiapkan backend Scan Nota (AI) atau arsitektur server lama. |
 | `ISSUES.md` | Catatan masalah/pekerjaan (bukan dokumentasi penggunaan). |
 
 ## Verifikasi Cepat

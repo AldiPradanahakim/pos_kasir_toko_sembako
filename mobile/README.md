@@ -11,7 +11,8 @@ sudah bisa dipasang di layar utama Android dan bekerja offline. APK dipakai bila
 - perangkat tidak bisa membuka alamat HTTPS (misalnya server toko hanya di IP LAN `http://192.168.1.10:3000`).
 
 Keduanya memakai database lokal yang sama (IndexedDB/Dexie), jadi transaksi tetap tercatat saat
-internet mati dan tersinkron saat server terjangkau lagi.
+internet mati. Login, data kasir, dan laporan berjalan lokal; server hanya dipakai opsional untuk
+**Scan Nota (AI)**.
 
 ## Prasyarat
 
@@ -71,24 +72,25 @@ Perintah lain:
 
 `www/` dan `android/app/src/main/assets/public/` adalah hasil salinan; jangan diedit tangan.
 
-## Alamat server
+## Scan Nota (AI) dan alamat server
 
-Di browser, halaman dan API satu origin sehingga aplikasi cukup memanggil `/api/...`. Di APK,
-aset dibungkus di dalam aplikasi dan dilayani WebView dari origin `https://localhost`, jadi server
-toko harus ditulis lengkap.
+Login dan seluruh data kasir tetap lokal. Fitur **Scan Nota (AI)** mengirim foto nota ke backend
+Express (`POST /api/scan-nota`, PostgreSQL + `GEMINI_API_KEY`), jadi HP harus bisa menjangkau server
+dan server harus bisa mengakses internet.
 
-- **Saat pertama dibuka**, layar login menampilkan kolom **Alamat server**. Isi sekali, misalnya
-  `https://pos.tokohakim.id` atau `http://192.168.1.10:3000`. Disimpan di `localStorage`
-  (`th_server`) milik aplikasi itu saja.
-- **Mengubahnya nanti**: menu **Pengaturan** → kartu **Alamat Server Aplikasi** → *Simpan & muat ulang*.
-  Sesi lama dihapus karena token milik server lama tidak berlaku di server baru.
-
-Alamat harus diawali `http://` atau `https://`; aplikasi menolak menyimpan yang lain.
+- **Mengatur alamat**: saat pertama membuka tab **Scan Nota (AI)**, isi kolom **Server Scan Nota (AI)**
+  (misalnya `http://192.168.1.10:3000` atau `https://pos.tokohakim.id`), lalu **Simpan Alamat**.
+  Alamat tersimpan di `localStorage` (`th_server`) perangkat dan bisa diubah di **Pengaturan → Server
+  Scan Nota (AI)**.
+- **Bawaan build**: isi variabel Vite `VITE_API_BASE` (atau `VITE_API_BASE_URL`) saat build frontend
+  bila ingin alamat sudah terisi otomatis (hindari IP yang berubah-ubah).
+- Alamat harus diawali `http://` atau `https://`.
+- **Nota tulisan tangan** gunakan tab **Scan Nota (AI)**. Tab **Offline (OCR)** memakai Tesseract dan
+  lebih cocok untuk nota cetak/struk; hasil OCR tulisan tangan sering salah.
 
 **CORS.** Karena permintaan lintas origin, backend mengizinkan tepat tiga origin WebView
 (`https://localhost`, `capacitor://localhost`, `ionic://localhost`) — lihat `backend/src/app.js`
-(`ASAL_NATIVE`, `corsNative`). Preflight `OPTIONS` dijawab sebelum rute ber-autentikasi, karena
-setiap panggilan membawa header `Authorization`. Origin lain tetap tidak mendapat header CORS.
+(`ASAL_NATIVE`, `corsNative`). Origin lain tetap tidak mendapat header CORS.
 
 **HTTP tanpa TLS.** `android:usesCleartextTraffic="true"` di
 `android/app/src/main/AndroidManifest.xml` membuat `http://192.168.x.x` bisa dipakai. Ini pilihan
@@ -96,9 +98,8 @@ praktis untuk server di dalam toko; untuk akses lewat internet tetap pakai HTTPS
 
 ## Login dan sesi
 
-Perilaku sama dengan web: tanpa centang **Ingat saya**, password harus diketik ulang setiap
-aplikasi dibuka. Di perangkat kasir milik toko, centang itu supaya kasir tidak mengetik password
-tiap pagi. Logout menghapus centang tersebut.
+Perilaku sama dengan web: login dan sesi sepenuhnya lokal di perangkat ini; tidak ada token server.
+Gunakan **Keluar** untuk menghapus sesi di perangkat.
 
 ## Yang berbeda dari versi web
 
@@ -106,8 +107,9 @@ tiap pagi. Logout menghapus centang tersebut.
   `workbox-*` dari `www/`, juga tag pendaftarnya di `index.html`. Di WebView semua aset sudah
   lokal; cache service worker justru membuat APK versi lama tetap tampil setelah APK baru dipasang.
 - **Manifest PWA dibuang** dari `www/index.html` karena tidak ada "install" di dalam WebView.
-- **Scan Nota (OCR)** tetap bekerja: worker Tesseract dan data bahasa ikut di `www/ocr/`
-  (~9 MB), tidak diunduh saat pertama dipakai seperti di web.
+- **Scan Nota (OCR)** tetap bekerja offline: worker Tesseract dan data bahasa ikut di `www/ocr/`
+  (~9 MB), tidak diunduh saat pertama dipakai seperti di web. **Scan Nota (AI)** memakai backend
+  opsional di atas.
 
 ## Ikon dan splash
 

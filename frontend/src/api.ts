@@ -60,13 +60,32 @@ export const TERBUKA_KEY = 'th_terbuka';
 export const INGAT_KEY = 'th_ingat';
 export const SERVER_KEY = 'th_server';
 
-/** Aplikasi produksi ini offline penuh; tidak ada alamat server yang dipakai. */
+/**
+ * Alamat server opsional untuk fitur yang butuh backend (hanya Scan Nota AI). Data kasir
+ * tetap tersimpan lokal; alamat ini tidak dipakai oleh API lokal. Di browser biasanya
+ * kosong (satu origin / proxy Vite), di APK diisi lewat Pengaturan atau layar Scan Nota AI.
+ */
 export function alamatServer(): string {
-  return '';
+  let disimpan = '';
+  try {
+    disimpan = localStorage.getItem(SERVER_KEY)?.trim() ?? '';
+  } catch {
+    /* penyimpanan diblokir: pakai bawaan build */
+  }
+  const bawaan = String(
+    import.meta.env?.VITE_API_BASE ?? import.meta.env?.VITE_API_BASE_URL ?? '',
+  ).trim();
+  return (disimpan || bawaan).replace(/\/+$/, '');
 }
 
-export function simpanAlamatServer(_url: string): void {
-  // Sengaja tidak melakukan apa pun: APK tidak lagi terhubung ke server.
+export function simpanAlamatServer(url: string): void {
+  const bersih = url.trim().replace(/\/+$/, '');
+  try {
+    if (bersih) localStorage.setItem(SERVER_KEY, bersih);
+    else localStorage.removeItem(SERVER_KEY);
+  } catch {
+    /* abaikan: penyimpanan diblokir, UI tetap menampilkan alamat efektif */
+  }
 }
 
 export class ApiError extends Error {

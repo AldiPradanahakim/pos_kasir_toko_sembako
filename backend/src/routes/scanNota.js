@@ -156,6 +156,12 @@ Aturan:
    - "kr", "karung" = "karung"
    - "kg" = "kg"
    Jika satuan tidak tertulis, gunakan "pcs".
+   Contoh tulisan tangan: "Kapal Api 5r" = nama_barang "Kapal Api", qty 5, satuan "renceng";
+   "Floridina 2pcs" = nama_barang "Floridina", qty 2, satuan "pcs";
+   "Teh Pucuk 1 dus" = nama_barang "Teh Pucuk", qty 1, satuan "dus";
+   "Sosis Sonice 3 pack" = nama_barang "Sosis Sonice", qty 3, satuan "pack".
+   Pisahkan angka qty dan singkatan satuan dari nama barang, termasuk bila ditulis menempel
+   ("5r", "2pcs", "1dus").
 5. product_id HARUS salah satu id pada KATALOG PRODUK dan hanya diisi jika nama barang di nota
    sangat yakin cocok dengan produk di katalog. Jika tidak yakin atau tidak ada yang cocok,
    isi product_id dengan null. Jangan pernah mengarang id.

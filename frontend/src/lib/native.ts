@@ -13,5 +13,5 @@ declare global {
 }
 
 export function diAplikasiNative(): boolean {
-  return window.Capacitor?.isNativePlatform?.() === true;
+  return typeof window !== 'undefined' && window.Capacitor?.isNativePlatform?.() === true;
 }

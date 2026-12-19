@@ -1,4 +1,6 @@
+import { alamatServer } from '../api';
 import type { Product, ProductAlias, ProductUnit } from '../types';
+import { diAplikasiNative } from './native';
 import { normalSatuan, tebakProduk } from './ocrParse.ts';
 import { pilihSatuan, type BarisNotaKasir } from './notaKasir.ts';
 
@@ -11,13 +13,11 @@ export type HasilScanNotaAi = {
 };
 
 /**
- * Alamat endpoint Scan Nota AI. Default path relatif (Vite dev mem-proxy /api ke backend;
- * produksi satu origin dilayani Express). VITE_API_BASE_URL bisa diisi saat build APK
- * supaya WebView Capacitor tahu alamat server toko.
+ * Alamat endpoint Scan Nota AI: alamat server tersimpan (Pengaturan / layar scan) atau
+ * bawaan build, lalu path relatif untuk browser yang satu origin dengan backend.
  */
-function alamatScanNota(): string {
-  const base = String(import.meta.env?.VITE_API_BASE_URL ?? '').replace(/\/+$/, '');
-  return `${base}/api/scan-nota`;
+function alamatScanNota(base: string): string {
+  return base ? `${base}/api/scan-nota` : '/api/scan-nota';
 }
 
 function ambilDaftarBalasan(data: unknown): unknown[] | null {
@@ -61,6 +61,13 @@ export async function kirimScanNotaAi(file: File, timeoutMs = 65_000): Promise<H
     );
   }
 
+  const base = alamatServer();
+  if (!base && diAplikasiNative()) {
+    throw new Error(
+      'Alamat server Scan Nota (AI) belum diatur. Buka Pengaturan → Server Scan Nota (AI) atau isi alamat server di tab Scan Nota (AI), lalu coba lagi.',
+    );
+  }
+
   const form = new FormData();
   form.append('nota', file, file.name || 'nota.jpg');
 
@@ -68,7 +75,7 @@ export async function kirimScanNotaAi(file: File, timeoutMs = 65_000): Promise<H
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   let res: Response;
   try {
-    res = await fetch(alamatScanNota(), { method: 'POST', body: form, signal: ctrl.signal });
+    res = await fetch(alamatScanNota(base), { method: 'POST', body: form, signal: ctrl.signal });
   } catch (err) {
     if (err instanceof Error && err.name === 'AbortError') {
       throw new Error('Scan Nota AI terlalu lama merespons. Coba lagi atau input barang manual.');

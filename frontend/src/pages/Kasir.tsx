@@ -571,14 +571,6 @@ export default function Kasir() {
                 <Button
                   variant="secondary"
                   className="shrink-0"
-                  onClick={() => setBukaScan('lokal')}
-                  aria-haspopup="dialog"
-                >
-                  Scan Nota
-                </Button>
-                <Button
-                  variant="secondary"
-                  className="shrink-0"
                   onClick={() => setBukaScan('ai')}
                   aria-haspopup="dialog"
                 >
