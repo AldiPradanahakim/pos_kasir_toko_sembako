@@ -14,7 +14,6 @@ import dashboardRouter from './routes/dashboard.js';
 import cashflowsRouter from './routes/cashflows.js';
 import purchasesRouter from './routes/purchases.js';
 import returnsRouter from './routes/returns.js';
-import debtsRouter from './routes/debts.js';
 import shiftsRouter from './routes/shifts.js';
 import settingsRouter from './routes/settings.js';
 import auditRouter from './routes/audit.js';
@@ -127,7 +126,6 @@ export function createApp() {
   app.use('/api', purchasesRouter);
   app.use('/api', cashflowsRouter);
   app.use('/api', returnsRouter);
-  app.use('/api', debtsRouter);
   app.use('/api', shiftsRouter);
   app.use('/api', syncRouter);
   app.use('/api', reportsRouter);

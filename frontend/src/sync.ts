@@ -33,7 +33,6 @@ export async function simpanPenjualan(args: {
   dibayar: number;
   kasir: string;
   nama_pelanggan?: string;
-  bon?: boolean;
 }): Promise<{ uuid: string; no_struk: string }> {
   return simpanPenjualanLokal({
     items: args.items.map((it) => ({
@@ -48,7 +47,6 @@ export async function simpanPenjualan(args: {
     dibayar: args.dibayar,
     kasir: args.kasir,
     nama_pelanggan: args.nama_pelanggan,
-    bon: args.bon,
   });
 }
 

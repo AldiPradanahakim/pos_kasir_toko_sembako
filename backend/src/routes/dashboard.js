@@ -225,26 +225,6 @@ async function cashSummary(from, to) {
   };
 }
 
-/**
- * Hutang & piutang. Yang dilaporkan adalah SISA yang masih harus dibayar
- * (`jumlah - dibayar`), bukan nilai awal hutangnya — sama seperti `*_sisa` di
- * ringkasan /reports/debts. Tanpa rentang tanggal: yang belum lunas tetap belum lunas.
- */
-async function debtSummary() {
-  const { rows } = await q(
-    `SELECT COALESCE(SUM(jumlah - dibayar) FILTER (WHERE tipe = 'piutang' AND status = 'belum'), 0)
-              AS piutang_belum_lunas,
-            COALESCE(SUM(jumlah - dibayar) FILTER (WHERE tipe = 'utang' AND status = 'belum'), 0)
-              AS utang_belum_lunas
-       FROM debts`,
-    [],
-  );
-  return {
-    piutang_belum_lunas: Number(rows[0].piutang_belum_lunas),
-    utang_belum_lunas: Number(rows[0].utang_belum_lunas),
-  };
-}
-
 /** Omzet & laba per kategori produk dalam rentang. */
 async function byCategory(from, to) {
   const { rows } = await q(
@@ -281,7 +261,7 @@ router.get('/reports/dashboard', requireSuperadmin, async (req, res) => {
   const { from, to } = range(req);
   const hariIni = todayJakarta();
 
-  const [hari, ringkas, harian, terlaris, menipis, nilai, kas, hutang, kategori, kasir] =
+  const [hari, ringkas, harian, terlaris, menipis, nilai, kas, kategori, kasir] =
     await Promise.all([
       salesSummary(hariIni, hariIni),
       salesSummary(from, to),
@@ -290,7 +270,6 @@ router.get('/reports/dashboard', requireSuperadmin, async (req, res) => {
       lowStock(),
       stockValue(),
       cashSummary(from, to),
-      debtSummary(),
       byCategory(from, to),
       byCashier(from, to),
     ]);
@@ -316,7 +295,6 @@ router.get('/reports/dashboard', requireSuperadmin, async (req, res) => {
     stok_menipis: menipis,
     nilai_stok: nilai,
     kas: { masuk: kas.masuk, keluar: kas.keluar, saldo: kas.saldo },
-    hutang_piutang: hutang,
     per_kategori: kategori,
     per_kasir: kasir,
   });

@@ -13,6 +13,7 @@ import {
   Stat,
   Textarea,
 } from '../components/ui';
+import { resetDataLokal } from '../bootstrap';
 import { bacaSettings, db } from '../db';
 import { gantiPasswordSendiri } from '../lib/authLocal';
 import { buatPaketBackup, pulihkanPaketBackup } from '../lib/backup';
@@ -63,6 +64,8 @@ export default function Pengaturan() {
   const [errorPulih, setErrorPulih] = useState('');
   const [suksesPulih, setSuksesPulih] = useState('');
   const [loadingPulih, setLoadingPulih] = useState(false);
+  const [errorReset, setErrorReset] = useState('');
+  const [loadingReset, setLoadingReset] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -182,6 +185,25 @@ export default function Pengaturan() {
       setSuksesPulih(`Berkas ${f.name} dimuat. Masukkan password backup lalu pulihkan.`);
     } catch {
       setErrorPulih('Gagal membaca berkas backup.');
+    }
+  }
+
+  async function resetData() {
+    if (
+      !window.confirm(
+        'Reset seluruh data lokal ke kondisi awal seed? Semua transaksi, pelanggan, perubahan produk/stok, dan pengaturan akan dihapus. Akun pengguna dan password tetap disimpan.',
+      )
+    ) {
+      return;
+    }
+    setErrorReset('');
+    setLoadingReset(true);
+    try {
+      await resetDataLokal();
+      window.location.reload();
+    } catch (err) {
+      setErrorReset(err instanceof Error ? err.message : 'Gagal mereset data lokal.');
+      setLoadingReset(false);
     }
   }
 
@@ -393,6 +415,21 @@ export default function Pengaturan() {
             </Button>
           </div>
         </form>
+      </Card>
+
+      <Card title="Reset Data ke Awal" description="Kosongkan transaksi dan kembalikan produk/stok ke seed.">
+        <div className="space-y-3">
+          <p className="text-xs leading-5 text-slate-600">
+            Semua transaksi, pelanggan, mutasi stok, pengaturan toko, dan perubahan master produk akan dihapus lalu
+            dimuat ulang dari data seed. Akun pengguna dan password tetap dipertahankan.
+          </p>
+          {errorReset && <Alert>{errorReset}</Alert>}
+          <div className="flex justify-end">
+            <Button variant="danger" onClick={() => void resetData()} disabled={loadingReset}>
+              {loadingReset ? 'Mereset…' : 'Reset Data'}
+            </Button>
+          </div>
+        </div>
       </Card>
 
       <Card title="Keamanan" description="Perlindungan data bawaan aplikasi.">

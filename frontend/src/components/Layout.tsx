@@ -30,7 +30,6 @@ const GRUP: { judul: string; menu: Menu[] }[] = [
       { to: '/riwayat', label: 'Riwayat', superadminSaja: false },
       { to: '/kas', label: 'Riwayat Kas', superadminSaja: true },
       { to: '/retur', label: 'Retur', superadminSaja: false },
-      { to: '/hutang-piutang', label: 'Hutang & Piutang', superadminSaja: false },
       { to: '/pelanggan', label: 'Pelanggan', superadminSaja: true },
     ],
   },

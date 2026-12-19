@@ -58,7 +58,6 @@ interface DataDashboard {
   stok_menipis: BarisStokMenipis[];
   nilai_stok: { modal: number; jual: number };
   kas: { masuk: number; keluar: number; saldo: number };
-  hutang_piutang: { piutang_belum_lunas: number; utang_belum_lunas: number };
   per_kategori: BarisKategori[];
   per_kasir: BarisKasir[];
 }
@@ -99,8 +98,6 @@ function buatCsvDashboard(data: DataDashboard, dari: string, sampai: string, tok
   baris.push(['Kas masuk', data.kas.masuk]);
   baris.push(['Kas keluar', data.kas.keluar]);
   baris.push(['Saldo kas', data.kas.saldo]);
-  baris.push(['Piutang belum lunas', data.hutang_piutang.piutang_belum_lunas]);
-  baris.push(['Utang belum lunas', data.hutang_piutang.utang_belum_lunas]);
 
   baris.push(kosong, ['HARIAN']);
   baris.push(['Tanggal', 'Omzet', 'Transaksi', 'Laba']);
@@ -513,7 +510,7 @@ export default function Dashboard() {
             </Card>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Card
               title={
                 <span className="flex items-center gap-2">
@@ -539,29 +536,6 @@ export default function Dashboard() {
                 <Kpi label="Masuk" nilai={rupiah(data.kas.masuk)} tone="hijau" aksen="teal" />
                 <Kpi label="Keluar" nilai={rupiah(data.kas.keluar)} tone="kuning" aksen="accent" />
                 <Kpi label="Saldo" nilai={rupiah(data.kas.saldo)} aksen="ink" />
-              </div>
-            </Card>
-            <Card
-              title={
-                <span className="flex items-center gap-2">
-                  <span className="h-3.5 w-[3px] rounded-full bg-accent-500" />
-                  Hutang &amp; Piutang
-                </span>
-              }
-            >
-              <div className="grid grid-cols-2 gap-2">
-                <Kpi
-                  label="Piutang belum lunas"
-                  nilai={rupiah(data.hutang_piutang.piutang_belum_lunas)}
-                  tone="kuning"
-                  aksen="accent"
-                />
-                <Kpi
-                  label="Utang belum lunas"
-                  nilai={rupiah(data.hutang_piutang.utang_belum_lunas)}
-                  tone="kuning"
-                  aksen="accent"
-                />
               </div>
             </Card>
           </div>

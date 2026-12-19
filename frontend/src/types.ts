@@ -103,8 +103,6 @@ export interface SalePayload {
   dibayar: number;
   created_at: string;
   nama_pelanggan?: string | null;
-  /** Bon: pelanggan berutang sisa (dibayar < total). */
-  bon?: boolean;
 }
 
 export interface SaleItem {
@@ -138,8 +136,6 @@ export interface Sale {
   customer_id?: number | null;
   customer_nama?: string | null;
   shift_id?: number | null;
-  /** Sisa piutang transaksi ini (0 kalau lunas / bukan bon). */
-  sisa_piutang?: number;
   created_at: string;
   items?: SaleItem[];
 }
@@ -180,17 +176,6 @@ export interface KasShift {
   /** Jam HH:MM waktu pencatatan (Jakarta). */
   jam: string;
   user_name: string | null;
-}
-
-/** Saldo tagihan satu pelanggan. */
-export interface PelangganSaldo {
-  customer_id: number | null;
-  nama: string;
-  telepon: string;
-  jumlah_bon: number;
-  sisa: number;
-  bon_tertua: string;
-  jatuh_tempo_terdekat: string | null;
 }
 
 export interface SettingsMap {
@@ -263,21 +248,6 @@ export interface Purchase {
   user_name?: string | null;
   created_at?: string;
   items?: PurchaseItem[];
-}
-
-export interface Debt {
-  id: number;
-  tipe: 'hutang' | 'piutang' | string;
-  nama: string;
-  jumlah: number;
-  dibayar?: number;
-  sisa?: number;
-  tanggal?: string | null;
-  jatuh_tempo?: string | null;
-  status?: string | null;
-  note?: string | null;
-  created_at?: string;
-  [key: string]: unknown;
 }
 
 export interface ReturItem {

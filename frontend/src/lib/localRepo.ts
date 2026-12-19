@@ -592,7 +592,6 @@ export interface ArgsPenjualanLokal {
   dibayar: number;
   kasir: string;
   nama_pelanggan?: string;
-  bon?: boolean;
   created_at?: string;
 }
 
@@ -604,8 +603,6 @@ export async function simpanPenjualanLokal(
   if (args.metode_bayar !== 'tunai') gagal(422, "metode_bayar harus 'tunai'");
   const namaPelanggan = teks(args.nama_pelanggan);
   if (namaPelanggan && namaPelanggan.length > 100) gagal(422, 'Nama pelanggan maksimal 100 karakter');
-  const bon = args.bon === true;
-  if (bon && !namaPelanggan) gagal(422, 'Nama pelanggan wajib diisi untuk transaksi bon');
 
   const user = await pengguna();
   const now = args.created_at ?? new Date().toISOString();
@@ -622,7 +619,6 @@ export async function simpanPenjualanLokal(
       db.settings,
       db.shifts,
       db.customers,
-      db.debts,
       db.cashFlows,
       db.auditLogs,
     ],
@@ -669,9 +665,8 @@ export async function simpanPenjualanLokal(
 
       const dibayar = bulat(args.dibayar);
       if (dibayar === null || dibayar < 0) gagal(422, 'dibayar harus bilangan bulat >= 0');
-      if (bon && dibayar! >= total) gagal(422, 'Bon hanya untuk pembayaran yang kurang dari total');
-      if (!bon && dibayar! < total) gagal(422, `dibayar (${dibayar}) kurang dari total (${total})`);
-      const kembalian = bon ? 0 : dibayar! - total;
+      if (dibayar! < total) gagal(422, `dibayar (${dibayar}) kurang dari total (${total})`);
+      const kembalian = dibayar! - total;
 
       const butuh = new Map<number, number>();
       for (const l of lines) butuh.set(l.product.id, (butuh.get(l.product.id) ?? 0) + l.unit.isi * l.qty);
@@ -694,7 +689,7 @@ export async function simpanPenjualanLokal(
       const noStruk = `INV-${tahun}-${String(urut).padStart(6, '0')}`;
       const uuid = uuidV4();
 
-      // Pelanggan dicocokkan tanpa beda huruf besar/kecil; dibuat otomatis dari nama bon.
+      // Pelanggan dicocokkan tanpa beda huruf besar/kecil; dibuat otomatis dari nama pelanggan.
       let customerId: number | null = null;
       if (namaPelanggan) {
         const kecil = namaPelanggan.toLowerCase();
@@ -727,42 +722,11 @@ export async function simpanPenjualanLokal(
         nama_pelanggan: namaPelanggan,
         customer_id: customerId,
         customer_nama: namaPelanggan,
-        bon,
         shift_id: Number(shift!.id),
       });
 
-      if (bon) {
-        await db.debts.add({
-          tipe: 'piutang',
-          pihak: namaPelanggan!,
-          jumlah: total,
-          dibayar: dibayar!,
-          jatuh_tempo: null,
-          keterangan: `Bon ${noStruk}`,
-          status: 'belum',
-          customer_id: customerId,
-          sale_id: saleId,
-          user_id: user.id,
-          user_name: args.kasir || user.name,
-          created_at: now,
-          payments:
-            dibayar! > 0
-              ? [
-                  {
-                    id: 1,
-                    jumlah: dibayar!,
-                    catatan: 'DP saat transaksi',
-                    user_id: user.id,
-                    user_name: args.kasir || user.name,
-                    created_at: now,
-                  },
-                ]
-              : [],
-        });
-      }
-
-      // Kas masuk sebesar uang yang benar-benar tinggal di laci (DP saja untuk bon).
-      const kasMasuk = bon ? dibayar! : total;
+      // Kas masuk sebesar uang yang tinggal di laci (kembalian bukan pemasukan).
+      const kasMasuk = total;
       if (kasMasuk > 0) {
         await db.cashFlows.add({
           tanggal: tanggalLokalDari(now) ?? todayLokal(),
@@ -834,7 +798,6 @@ export async function simpanPenjualanLokal(
         total,
         pending: false,
         nama_pelanggan: namaPelanggan,
-        bon,
         items: lines.map((l) => ({
           product_id: l.product.id,
           name: l.product.name,

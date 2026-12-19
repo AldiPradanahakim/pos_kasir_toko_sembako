@@ -426,7 +426,7 @@ export default function Riwayat() {
         </ul>
 
         <div className="tabel-scroll hidden md:block print:block">
-          <table className="w-full text-sm">
+          <table className="min-w-[860px] w-full text-sm">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/60 text-left text-[11px] uppercase tracking-wide text-slate-500">
                 <th className="py-2">No struk</th>
@@ -612,9 +612,9 @@ function AksiTransaksi({
   onHapus: (sale: Sale) => void;
 }) {
   const ukuran = tumpuk ? 'md' : 'sm';
-  const lebar = tumpuk ? 'w-full' : '';
+  const lebar = tumpuk ? 'w-full' : '!min-h-[34px] !px-2 !text-xs';
   return (
-    <div className={tumpuk ? 'no-print mt-2 grid gap-2' : 'no-print flex justify-end gap-1'}>
+    <div className={tumpuk ? 'no-print mt-2 grid grid-cols-2 gap-1.5' : 'no-print flex justify-end gap-1'}>
       <Button variant="ghost" ukuran={ukuran} className={lebar} onClick={() => onDetail(sale.id)}>
         Detail
       </Button>
@@ -622,7 +622,12 @@ function AksiTransaksi({
         Cetak ulang
       </Button>
       {superadmin && (
-        <Button variant="danger" ukuran={ukuran} className={lebar} onClick={() => onHapus(sale)}>
+        <Button
+          variant="danger"
+          ukuran={ukuran}
+          className={tumpuk ? 'col-span-2 w-full' : '!min-h-[34px] !px-2 !text-xs'}
+          onClick={() => onHapus(sale)}
+        >
           Hapus Permanen
         </Button>
       )}

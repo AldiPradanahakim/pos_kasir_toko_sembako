@@ -2,7 +2,6 @@ import {
   db,
   type DbCashFlow,
   type DbCustomer,
-  type DbDebt,
   type DbPurchase,
   type DbReturn,
   type DbReturnItem,
@@ -14,7 +13,6 @@ import {
 import type {
   CashFlowSummary,
   KasShift,
-  PelangganSaldo,
   Purchase,
   Retur,
   Sale,
@@ -51,8 +49,8 @@ let backfillSelesai = false;
 
 /**
  * Data dari versi lama (sebelum tabel transaksi lokal ada) tetap dipertahankan:
- * pelanggan, piutang bon, dan baris kas penjualan lama diturunkan ulang tanpa mengubah
- * baris penjualan yang sudah ada. Idempoten lewat penanda di tabel settings.
+ * pelanggan dan baris kas penjualan lama diturunkan ulang tanpa mengubah baris
+ * penjualan yang sudah ada. Idempoten lewat penanda di tabel settings.
  */
 export async function siapkanDataLokal(): Promise<void> {
   if (backfillSelesai) return;
@@ -64,14 +62,12 @@ export async function siapkanDataLokal(): Promise<void> {
     }
     await db.transaction(
       'rw',
-      [db.sales, db.saleItems, db.customers, db.debts, db.cashFlows, db.shifts, db.settings],
+      [db.sales, db.saleItems, db.customers, db.cashFlows, db.shifts, db.settings],
       async () => {
         const sales = await db.sales.toArray();
         const customers = await db.customers.toArray();
         const byNama = new Map(customers.map((c) => [c.nama.trim().toLowerCase(), c]));
-        const debts = await db.debts.toArray();
         const flows = await db.cashFlows.toArray();
-        const salesWithDebt = new Set(debts.map((d) => d.sale_id).filter((x): x is number => x !== null));
         const saleWithFlow = new Set(
           flows.filter((f) => f.ref_type === 'sale' && f.ref_id !== null).map((f) => f.ref_id as number),
         );
@@ -107,7 +103,7 @@ export async function siapkanDataLokal(): Promise<void> {
           }
 
           if (s.status === 'selesai') {
-            const kasMasuk = s.bon ? s.dibayar : s.total;
+            const kasMasuk = s.total;
             if (kasMasuk > 0 && !saleWithFlow.has(sid)) {
               await db.cashFlows.add({
                 tanggal: tanggalLokalDari(s.created_at) ?? todayLokal(),
@@ -123,24 +119,6 @@ export async function siapkanDataLokal(): Promise<void> {
                 created_at: s.created_at,
               });
               saleWithFlow.add(sid);
-            }
-            if (s.bon && !salesWithDebt.has(sid)) {
-              await db.debts.add({
-                tipe: 'piutang',
-                pihak: nama || 'Pelanggan',
-                jumlah: s.total,
-                dibayar: s.dibayar,
-                jatuh_tempo: null,
-                keterangan: `Bon ${s.no_struk ?? s.uuid}`,
-                status: s.dibayar >= s.total ? 'lunas' : 'belum',
-                customer_id: customerId,
-                sale_id: sid,
-                user_id: s.user_id,
-                user_name: s.user_name,
-                created_at: s.created_at,
-                payments: [],
-              });
-              salesWithDebt.add(sid);
             }
           }
         }
@@ -184,7 +162,6 @@ interface CustomerRow {
   is_active: boolean;
   created_at: string;
   jumlah_transaksi: number;
-  sisa_piutang: number;
 }
 
 async function barisPelanggan(c: DbCustomer): Promise<CustomerRow> {
@@ -195,10 +172,6 @@ async function barisPelanggan(c: DbCustomer): Promise<CustomerRow> {
       s.customer_id === c.id ||
       (s.customer_id == null && (s.nama_pelanggan ?? '').trim().toLowerCase() === kecil),
   ).length;
-  const debts = await db.debts.where('customer_id').equals(Number(c.id)).toArray();
-  const sisa = debts
-    .filter((d) => d.tipe === 'piutang' && d.status === 'belum')
-    .reduce((a, d) => a + Math.max(0, d.jumlah - d.dibayar), 0);
   return {
     id: Number(c.id),
     nama: c.nama,
@@ -207,7 +180,6 @@ async function barisPelanggan(c: DbCustomer): Promise<CustomerRow> {
     is_active: c.is_active,
     created_at: c.created_at,
     jumlah_transaksi: jumlah,
-    sisa_piutang: sisa,
   };
 }
 
@@ -230,7 +202,6 @@ export async function listCustomersLokal(params: URLSearchParams): Promise<Custo
   hasil.sort(
     (a, b) =>
       Number(b.is_active) - Number(a.is_active) ||
-      b.sisa_piutang - a.sisa_piutang ||
       a.nama.localeCompare(b.nama, 'id'),
   );
   return hasil.slice(0, limit);
@@ -295,7 +266,6 @@ export async function nonaktifkanCustomerLokal(id: number): Promise<void> {
 function barisSaleDetail(
   s: DbSale,
   items: DbSaleItem[],
-  sisaPiutang: number,
 ): Sale {
   return {
     id: Number(s.id),
@@ -315,7 +285,6 @@ function barisSaleDetail(
     customer_id: s.customer_id ?? null,
     customer_nama: s.customer_nama ?? s.nama_pelanggan,
     shift_id: s.shift_id,
-    sisa_piutang: sisaPiutang,
     items: items
       .slice()
       .sort((a, b) => Number(a.id ?? 0) - Number(b.id ?? 0))
@@ -332,13 +301,6 @@ function barisSaleDetail(
         alasan_ubah_harga: it.alasan_ubah_harga,
       })),
   };
-}
-
-async function sisaPiutangSale(saleId: number): Promise<number> {
-  const debts = await db.debts.where('sale_id').equals(saleId).toArray();
-  return debts
-    .filter((d) => d.status === 'belum')
-    .reduce((a, d) => a + Math.max(0, d.jumlah - d.dibayar), 0);
 }
 
 export async function listSalesLokal(params: URLSearchParams): Promise<Record<string, unknown>[]> {
@@ -388,16 +350,14 @@ export async function detailSaleLokal(id: number): Promise<Sale> {
   const s = await db.sales.get(id);
   if (!s) gagal(404, 'Transaksi tidak ditemukan');
   const items = await db.saleItems.where('sale_id').equals(id).toArray();
-  const sisa = await sisaPiutangSale(id);
-  return barisSaleDetail(s!, items, sisa);
+  return barisSaleDetail(s!, items);
 }
 
 export async function detailSaleByUuidLokal(uuid: string): Promise<Sale> {
   const s = await db.sales.where('uuid').equals(uuid).first();
   if (!s) gagal(404, 'Transaksi tidak ditemukan');
   const items = await db.saleItems.where('sale_id').equals(Number(s!.id)).toArray();
-  const sisa = await sisaPiutangSale(Number(s!.id));
-  return barisSaleDetail(s!, items, sisa);
+  return barisSaleDetail(s!, items);
 }
 
 async function hapusSalesBatch(
@@ -442,18 +402,11 @@ async function hapusSalesBatch(
     }
   }
 
-  const debts = (await db.debts.toArray()).filter((d) => d.sale_id !== null && ids.includes(Number(d.sale_id)));
-  const debtIds = debts.map((d) => Number(d.id));
   const flows = await db.cashFlows.toArray();
   const flowIds = flows
-    .filter(
-      (f) =>
-        (f.ref_type === 'sale' && f.ref_id !== null && ids.includes(f.ref_id)) ||
-        (f.ref_type === 'debt' && f.ref_id !== null && debtIds.includes(f.ref_id)),
-    )
+    .filter((f) => f.ref_type === 'sale' && f.ref_id !== null && ids.includes(f.ref_id))
     .map((f) => Number(f.id));
   if (flowIds.length) await db.cashFlows.bulkDelete(flowIds);
-  if (debtIds.length) await db.debts.bulkDelete(debtIds);
   await db.saleItems.bulkDelete(semuaItems.map((it) => Number(it.id)));
   await db.sales.bulkDelete(ids);
 
@@ -465,7 +418,7 @@ export async function hapusSaleLokal(id: number, restore: boolean): Promise<Reco
   if (!s) return gagal(404, 'Transaksi tidak ditemukan');
   const hasil = await db.transaction(
     'rw',
-    [db.sales, db.saleItems, db.debts, db.cashFlows, db.stockMovements, db.cachedStock, db.products],
+    [db.sales, db.saleItems, db.cashFlows, db.stockMovements, db.cachedStock, db.products],
     () => hapusSalesBatch([s], restore),
   );
   await catatAudit('sales.delete', 'sales', id, { ...hasil, restore_stock: restore });
@@ -491,7 +444,7 @@ export async function purgeSalesLokal(body: Record<string, unknown>): Promise<Re
   const hasil = target.length
     ? await db.transaction(
         'rw',
-        [db.sales, db.saleItems, db.debts, db.cashFlows, db.stockMovements, db.cachedStock, db.products],
+        [db.sales, db.saleItems, db.cashFlows, db.stockMovements, db.cachedStock, db.products],
         () => hapusSalesBatch(target, restore),
       )
     : { ok: true as const, deleted: 0, restored_movements: 0, restore_stock: restore };
@@ -973,270 +926,6 @@ export async function hapusReturnLokal(id: number): Promise<{ ok: true }> {
   );
   await catatAudit('returns.delete', 'returns', id, { tipe: r.tipe, qty: r.total });
   if (typeof window !== 'undefined') window.dispatchEvent(new Event('th-shift-berubah'));
-  return { ok: true };
-}
-
-/* ======================================================================
- * Debts
- * ==================================================================== */
-
-const TIPE_DEBT = ['utang', 'piutang'] as const;
-
-async function barisDebt(d: DbDebt, noStruk?: string | null): Promise<Record<string, unknown>> {
-  let no: string | null = noStruk ?? null;
-  if (no === null && d.sale_id !== null) {
-    const s = await db.sales.get(d.sale_id);
-    no = s?.no_struk ?? null;
-  }
-  return {
-    id: Number(d.id),
-    tipe: d.tipe,
-    pihak: d.pihak,
-    jumlah: d.jumlah,
-    dibayar: d.dibayar,
-    sisa: Math.max(0, d.jumlah - d.dibayar),
-    jatuh_tempo: d.jatuh_tempo,
-    keterangan: d.keterangan,
-    status: d.status,
-    created_at: d.created_at,
-    customer_id: d.customer_id,
-    sale_id: d.sale_id,
-    no_struk: no,
-    user_name: d.user_name,
-  };
-}
-
-export async function listDebtsLokal(params: URLSearchParams): Promise<Record<string, unknown>[]> {
-  const tipe = teks(params.get('tipe'));
-  const status = teks(params.get('status'));
-  if (tipe && !TIPE_DEBT.includes(tipe as (typeof TIPE_DEBT)[number])) {
-    gagal(422, "tipe harus 'utang' atau 'piutang'");
-  }
-  if (status && status !== 'belum' && status !== 'lunas') {
-    gagal(422, "status harus 'belum' atau 'lunas'");
-  }
-  const limit = limitOf(params.get('limit'), 200, 1000);
-  let rows = await db.debts.toArray();
-  if (tipe) rows = rows.filter((d) => d.tipe === tipe);
-  if (status) rows = rows.filter((d) => d.status === status);
-  rows.sort(
-    (a, b) =>
-      a.status.localeCompare(b.status) ||
-      b.created_at.localeCompare(a.created_at) ||
-      Number(b.id) - Number(a.id),
-  );
-  rows = rows.slice(0, limit);
-  return Promise.all(rows.map((d) => barisDebt(d)));
-}
-
-export async function saldoDebtPelangganLokal(params: URLSearchParams): Promise<{ tipe: string; rows: PelangganSaldo[] }> {
-  const tipe = teks(params.get('tipe')) ?? 'piutang';
-  if (!TIPE_DEBT.includes(tipe as (typeof TIPE_DEBT)[number])) {
-    gagal(422, "tipe harus 'utang' atau 'piutang'");
-  }
-  const debts = (await db.debts.toArray()).filter((d) => d.tipe === tipe && d.status === 'belum');
-  const customers = await db.customers.toArray();
-  const petaCust = new Map(customers.map((c) => [Number(c.id), c]));
-  const grup = new Map<string, PelangganSaldo>();
-  for (const d of debts) {
-    const c = d.customer_id !== null ? petaCust.get(Number(d.customer_id)) : undefined;
-    const nama = c?.nama ?? d.pihak;
-    const kunci = `${d.customer_id ?? 'x'}|${nama.trim().toLowerCase()}`;
-    const sisa = Math.max(0, d.jumlah - d.dibayar);
-    const cur = grup.get(kunci);
-    if (!cur) {
-      grup.set(kunci, {
-        customer_id: d.customer_id ?? null,
-        nama,
-        telepon: c?.telepon ?? '',
-        jumlah_bon: 1,
-        sisa,
-        bon_tertua: d.created_at,
-        jatuh_tempo_terdekat: d.jatuh_tempo ?? null,
-      });
-    } else {
-      cur.jumlah_bon += 1;
-      cur.sisa += sisa;
-      if (d.created_at < cur.bon_tertua) cur.bon_tertua = d.created_at;
-      if (d.jatuh_tempo && (!cur.jatuh_tempo_terdekat || d.jatuh_tempo < cur.jatuh_tempo_terdekat)) {
-        cur.jatuh_tempo_terdekat = d.jatuh_tempo;
-      }
-    }
-  }
-  const rows = [...grup.values()].sort(
-    (a, b) => b.sisa - a.sisa || a.nama.localeCompare(b.nama, 'id'),
-  );
-  return { tipe, rows };
-}
-
-export async function simpanDebtLokal(
-  id: number | null,
-  body: Record<string, unknown>,
-): Promise<Record<string, unknown>> {
-  const user = sesiPengguna();
-  const now = new Date().toISOString();
-  if (id === null) {
-    const tipe = teks(body.tipe);
-    const pihak = teks(body.pihak);
-    const jumlah = bulat(body.jumlah);
-    if (!tipe || !TIPE_DEBT.includes(tipe as (typeof TIPE_DEBT)[number])) {
-      gagal(422, "tipe harus 'utang' atau 'piutang'");
-    }
-    if (!pihak) gagal(422, 'pihak wajib diisi');
-    if (jumlah === null || jumlah <= 0) gagal(422, 'jumlah harus bilangan bulat lebih dari 0');
-    const dibayar = body.dibayar === undefined || body.dibayar === null ? 0 : bulat(body.dibayar);
-    if (dibayar === null || dibayar < 0) gagal(422, 'dibayar harus bilangan bulat >= 0');
-    if (dibayar! > jumlah!) gagal(422, 'dibayar tidak boleh lebih besar dari jumlah');
-    const jatuhTempoRaw = body.jatuh_tempo;
-    const jatuhTempo = dateOrNull(jatuhTempoRaw);
-    if (
-      jatuhTempoRaw !== undefined &&
-      jatuhTempoRaw !== null &&
-      jatuhTempoRaw !== '' &&
-      !jatuhTempo
-    ) {
-      gagal(422, 'jatuh_tempo tidak valid (YYYY-MM-DD)');
-    }
-    const baruId = await db.debts.add({
-      tipe: tipe as 'utang' | 'piutang',
-      pihak: pihak!,
-      jumlah: jumlah!,
-      dibayar: dibayar!,
-      jatuh_tempo: jatuhTempo,
-      keterangan: teks(body.keterangan),
-      status: dibayar! >= jumlah! ? 'lunas' : 'belum',
-      customer_id: null,
-      sale_id: null,
-      user_id: user.id,
-      user_name: user.name,
-      created_at: now,
-      payments: [],
-    });
-    const row = await db.debts.get(baruId);
-    return barisDebt(row!);
-  }
-
-  // PUT: hanya data bon; dibayar/status tidak bisa diubah langsung.
-  if (body.dibayar !== undefined && body.dibayar !== null) {
-    gagal(
-      422,
-      'dibayar tidak bisa diubah di sini. Catat pelunasan lewat tombol Bayar agar kas dan riwayatnya ikut tercatat.',
-    );
-  }
-  const found = await db.debts.get(id);
-  if (!found) gagal(404, 'Hutang/piutang tidak ditemukan');
-
-  const tipeInput = body.tipe === undefined ? null : teks(body.tipe);
-  if (tipeInput !== null && !TIPE_DEBT.includes(tipeInput as (typeof TIPE_DEBT)[number])) {
-    gagal(422, "tipe harus 'utang' atau 'piutang'");
-  }
-  const jumlahInput = body.jumlah === undefined ? null : bulat(body.jumlah);
-  if (body.jumlah !== undefined && (jumlahInput === null || jumlahInput <= 0)) {
-    gagal(422, 'jumlah harus bilangan bulat lebih dari 0');
-  }
-  const jatuhTempo = body.jatuh_tempo === undefined ? null : dateOrNull(body.jatuh_tempo);
-  if (
-    body.jatuh_tempo !== undefined &&
-    body.jatuh_tempo !== null &&
-    body.jatuh_tempo !== '' &&
-    !jatuhTempo
-  ) {
-    gagal(422, 'jatuh_tempo tidak valid (YYYY-MM-DD)');
-  }
-  const jumlahAkhir = jumlahInput ?? found!.jumlah;
-  const dibayarAkhir = found!.dibayar;
-  if (dibayarAkhir > jumlahAkhir) {
-    gagal(422, `Jumlah tidak boleh lebih kecil dari yang sudah dibayar (${dibayarAkhir})`);
-  }
-  const statusInput = body.status === undefined ? null : teks(body.status);
-  if (statusInput !== null && statusInput !== 'belum' && statusInput !== 'lunas') {
-    gagal(422, "status harus 'belum' atau 'lunas'");
-  }
-  const statusAkhir: 'belum' | 'lunas' = dibayarAkhir >= jumlahAkhir ? 'lunas' : 'belum';
-  if (statusInput !== null && statusInput !== statusAkhir) {
-    gagal(
-      422,
-      statusAkhir === 'lunas'
-        ? 'Bon ini sudah lunas; status tidak perlu diubah.'
-        : 'Status lunas hanya bisa lewat tombol Bayar, supaya kas dan riwayatnya ikut tercatat.',
-    );
-  }
-  const next: DbDebt = {
-    ...found!,
-    tipe: (tipeInput as 'utang' | 'piutang') ?? found!.tipe,
-    pihak: body.pihak === undefined ? found!.pihak : teks(body.pihak) ?? found!.pihak,
-    jumlah: jumlahAkhir,
-    dibayar: dibayarAkhir,
-    jatuh_tempo: body.jatuh_tempo === undefined ? found!.jatuh_tempo : jatuhTempo,
-    keterangan: body.keterangan === undefined ? found!.keterangan : teks(body.keterangan),
-    status: statusAkhir,
-  };
-  await db.debts.put(next);
-  const row = await db.debts.get(id);
-  return barisDebt(row!);
-}
-
-export async function bayarDebtLokal(id: number, body: Record<string, unknown>): Promise<Record<string, unknown>> {
-  const jumlah = bulat(body.jumlah);
-  if (jumlah === null || jumlah <= 0) gagal(422, 'jumlah harus bilangan bulat lebih dari 0');
-  const user = await penggunaLokal();
-  const shift = await shiftTerbukaLokal();
-  const now = new Date().toISOString();
-  const hasil = await db.transaction(
-    'rw',
-    [db.debts, db.cashFlows, db.shifts, db.sales],
-    async () => {
-      const d = await db.debts.get(id);
-      if (!d) gagal(404, 'Hutang/piutang tidak ditemukan');
-      if (d!.status === 'lunas') gagal(422, 'Bon ini sudah lunas');
-      if (d!.dibayar + jumlah! > d!.jumlah) {
-        gagal(422, `Pelunasan melebihi sisa (sisa ${d!.jumlah - d!.dibayar})`);
-      }
-      const dibayar = d!.dibayar + jumlah!;
-      const lunas = dibayar >= d!.jumlah;
-      const payments = [...(d!.payments ?? [])];
-      const nextPayId = payments.reduce((m, p) => Math.max(m, p.id), 0) + 1;
-      payments.push({
-        id: nextPayId,
-        jumlah: jumlah!,
-        catatan: teks(body.catatan),
-        user_id: user.id,
-        user_name: user.name,
-        created_at: now,
-      });
-      await db.debts.put({ ...d!, dibayar, status: lunas ? 'lunas' : 'belum', payments });
-      await db.cashFlows.add({
-        tanggal: todayLokal(),
-        tipe: d!.tipe === 'piutang' ? 'masuk' : 'keluar',
-        kategori: 'pelunasan',
-        jumlah: jumlah!,
-        keterangan: `Pelunasan ${d!.tipe} ${d!.pihak}`,
-        ref_type: 'debt',
-        ref_id: id,
-        shift_id: shift ? Number(shift.id) : null,
-        user_id: user.id,
-        user_name: user.name,
-        created_at: now,
-      });
-      const row = await db.debts.get(id);
-      return barisDebt(row!);
-    },
-  );
-  if (typeof window !== 'undefined') window.dispatchEvent(new Event('th-shift-berubah'));
-  return hasil;
-}
-
-export async function hapusDebtLokal(id: number): Promise<{ ok: true }> {
-  const d = await db.debts.get(id);
-  if (!d) gagal(404, 'Hutang/piutang tidak ditemukan');
-  await db.transaction('rw', [db.debts, db.cashFlows], async () => {
-    const flows = (await db.cashFlows.toArray())
-      .filter((f) => f.ref_type === 'debt' && f.ref_id === id)
-      .map((f) => Number(f.id));
-    if (flows.length) await db.cashFlows.bulkDelete(flows);
-    await db.debts.delete(id);
-  });
-  await catatAudit('debts.delete', 'debts', id, { tipe: d!.tipe, pihak: d!.pihak, jumlah: d!.jumlah });
   return { ok: true };
 }
 

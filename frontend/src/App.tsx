@@ -4,7 +4,6 @@ import { halamanAwal } from './lib/beranda';
 import { useAuth } from './store';
 import Audit from './pages/Audit';
 import Dashboard from './pages/Dashboard';
-import HutangPiutang from './pages/HutangPiutang';
 import Kas from './pages/Kas';
 import Kasir from './pages/Kasir';
 import Kategori from './pages/Kategori';
@@ -62,7 +61,6 @@ export default function App() {
         <Route path="/kasir/struk/:uuid" element={<Struk />} />
         <Route path="/riwayat" element={<Riwayat />} />
         <Route path="/retur" element={<Retur />} />
-        <Route path="/hutang-piutang" element={<HutangPiutang />} />
         <Route path="/pembelian" element={<Pembelian />} />
         <Route path="/stok" element={<Stok />} />
         <Route path="/stok/scan" element={<StokScan />} />

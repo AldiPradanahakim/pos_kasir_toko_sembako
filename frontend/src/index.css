@@ -157,6 +157,30 @@ textarea {
   -webkit-overflow-scrolling: touch;
 }
 
+/* Semua tabel desktop berbagi ritme kolom yang sama: tidak ada judul/isi yang menempel. */
+.tabel-scroll table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.tabel-scroll th,
+.tabel-scroll td {
+  padding-left: 0.75rem;
+  padding-right: 0.75rem;
+}
+.tabel-scroll th {
+  white-space: nowrap;
+}
+.tabel-scroll td {
+  overflow-wrap: anywhere;
+}
+/* Tombol aksi di dalam tabel lebih ringkas dari tombol sentuh kartu HP. */
+.tabel-scroll th button,
+.tabel-scroll td button {
+  min-height: 36px;
+  padding-top: 0.35rem;
+  padding-bottom: 0.35rem;
+}
+
 .tabel-rapat th,
 .tabel-rapat td {
   padding-top: 0.45rem;

@@ -219,7 +219,7 @@ export async function getProductOr404(id) {
 
 /**
  * Id shift (kas) yang sedang terbuka milik user, atau null. Dipakai agar uang yang keluar
- * dari laci SELAMA shift — retur ke pembeli, pelunasan hutang — menempel ke shift itu dan
+ * dari laci SELAMA shift — retur ke pembeli, pengeluaran kas — menempel ke shift itu dan
  * ikut mengurangi "seharusnya di laci" saat tutup kas. Tanpa `shift_id`, uangnya hilang
  * dari rekap dan selisih kas terlihat kurang padahal laci sudah benar.
  */

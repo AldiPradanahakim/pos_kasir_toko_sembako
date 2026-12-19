@@ -41,7 +41,6 @@ export interface DbPendingSale {
     dibayar: number;
     created_at: string;
     nama_pelanggan?: string | null;
-    bon?: boolean;
   };
 }
 
@@ -58,7 +57,6 @@ export interface DbReceipt {
   total: number;
   pending: boolean;
   nama_pelanggan?: string | null;
-  bon?: boolean;
   items: {
     product_id: number;
     name: string;
@@ -99,7 +97,6 @@ export interface DbSale {
   kembalian: number;
   status: 'selesai';
   nama_pelanggan: string | null;
-  bon: boolean;
   shift_id: number | null;
   customer_id?: number | null;
   customer_nama?: string | null;
@@ -190,32 +187,6 @@ export interface DbCashFlow {
   created_at: string;
 }
 
-export interface DbDebtPayment {
-  id: number;
-  jumlah: number;
-  catatan: string | null;
-  user_id: number | null;
-  user_name: string | null;
-  created_at: string;
-}
-
-export interface DbDebt {
-  id?: number;
-  tipe: 'utang' | 'piutang';
-  pihak: string;
-  jumlah: number;
-  dibayar: number;
-  jatuh_tempo: string | null;
-  keterangan: string | null;
-  status: 'belum' | 'lunas';
-  customer_id: number | null;
-  sale_id: number | null;
-  user_id: number | null;
-  user_name: string | null;
-  created_at: string;
-  payments?: DbDebtPayment[];
-}
-
 export interface DbPurchase {
   id?: number;
   tanggal: string;
@@ -299,7 +270,6 @@ class PosDatabase extends Dexie {
   stockOpnames!: Table<DbStockOpname, number>;
   customers!: Table<DbCustomer, number>;
   cashFlows!: Table<DbCashFlow, number>;
-  debts!: Table<DbDebt, number>;
   purchases!: Table<DbPurchase, number>;
   purchaseItems!: Table<DbPurchaseItem, number>;
   returns!: Table<DbReturn, number>;
@@ -361,6 +331,10 @@ class PosDatabase extends Dexie {
       returns: '++id, tipe, ref_id, created_at',
       returnItems: '++id, return_id, product_id',
       auditLogs: '++id, created_at, aksi, entitas, entitas_id',
+    });
+    // Versi 4: fitur hutang/piutang dihapus; tabel debts lama dibuang saat upgrade.
+    this.version(4).stores({
+      debts: null,
     });
   }
 }

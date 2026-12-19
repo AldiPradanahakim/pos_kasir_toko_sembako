@@ -40,13 +40,6 @@ const MODAL = [
     judul: 'Alasan retur',
   },
   {
-    nama: 'hutang-piutang',
-    rute: '/hutang-piutang',
-    buka: '+ Catat',
-    kolom: '[role="dialog"] input[placeholder="mis. Toko Grosir Jaya / Bu Ani"]',
-    judul: 'Nama pihak',
-  },
-  {
     nama: 'keuangan',
     rute: '/keuangan',
     buka: '+ Catat Arus Kas',

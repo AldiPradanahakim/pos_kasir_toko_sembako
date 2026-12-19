@@ -12,7 +12,7 @@ fitur opsional yang memerlukan backend + internet adalah **Scan Nota (AI)** (Exp
 - **Android:** `mobile/` membungkus `frontend/dist` sebagai aset lokal dalam WebView Capacitor. Service worker dibuang saat penyalinan ke `mobile/www/`.
 - **OCR:** aset Tesseract ada di `frontend/public/ocr/` dan ikut dibundel ke APK. Di web, aset ini di-cache setelah pemakaian pertama.
 
-Semua fitur berikut tersedia offline: Kasir, Riwayat, Kas/Riwayat Kas, Retur, Hutang & Piutang, Pelanggan, Produk,
+Semua fitur berikut tersedia offline: Kasir, Riwayat, Kas/Riwayat Kas, Retur, Pelanggan, Produk,
 Kategori, Satuan, Stok, Stok Scan, Stok Opname, Pembelian, Dashboard, Arus Keuangan, Laporan, Pengaturan,
 Pengguna/Superadmin, dan Jejak Audit. Scan Nota (AI) membutuhkan alamat backend + `GEMINI_API_KEY`; bila
 server tidak tersedia, gunakan tab **Offline (OCR)** atau input manual.

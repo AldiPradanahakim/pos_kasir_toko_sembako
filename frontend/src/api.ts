@@ -16,13 +16,11 @@ import {
 } from './lib/localRepo';
 import {
   ambilSettingsLokal,
-  bayarDebtLokal,
   detailPurchaseLokal,
   detailSaleByUuidLokal,
   detailSaleLokal,
   detailShiftLokal,
   hapusCashFlowLokal,
-  hapusDebtLokal,
   hapusPurchaseLokal,
   hapusReturnLokal,
   hapusSaleLokal,
@@ -30,7 +28,6 @@ import {
   listAuditLogsLokal,
   listCashFlowsLokal,
   listCustomersLokal,
-  listDebtsLokal,
   listPurchasesLokal,
   listReturnsLokal,
   listSalesLokal,
@@ -38,11 +35,9 @@ import {
   listUsersLokal,
   nonaktifkanCustomerLokal,
   purgeSalesLokal,
-  saldoDebtPelangganLokal,
   siapkanDataLokal,
   simpanCashFlowLokal,
   simpanCustomerLokal,
-  simpanDebtLokal,
   simpanPurchaseLokal,
   simpanReturnLokal,
   simpanSettingsApiLokal,
@@ -52,7 +47,6 @@ import {
 import { csvLaporanLokal, laporanLokal } from './lib/reportsLokal';
 import { simpanTeks } from './lib/berkas';
 import { boole } from './lib/lokalUtil';
-import { db } from './db';
 
 export const TOKEN_KEY = 'th_token';
 export const USER_KEY = 'th_user';
@@ -191,30 +185,6 @@ async function lokalRequest<T>(method: string, path: string, body?: unknown): Pr
       if (method === 'GET') return (await listReturnsLokal(query)) as T;
       if (method === 'POST') return (await simpanReturnLokal(data)) as T;
       if (method === 'DELETE' && numericId !== null) return (await hapusReturnLokal(numericId)) as T;
-    }
-
-    if (root === 'debts') {
-      if (parts[1] === 'pelanggan' && method === 'GET') {
-        return (await saldoDebtPelangganLokal(query)) as T;
-      }
-      if (numericId !== null && parts[2] === 'bayar') {
-        if (method === 'GET') {
-          const d = await db.debts.get(numericId);
-          if (!d) throw new LocalError(404, 'Hutang/piutang tidak ditemukan');
-          return (d.payments ?? []).map((p) => ({
-            id: p.id,
-            jumlah: p.jumlah,
-            catatan: p.catatan,
-            created_at: p.created_at,
-            user_name: p.user_name,
-          })) as T;
-        }
-        if (method === 'POST') return (await bayarDebtLokal(numericId, data)) as T;
-      }
-      if (method === 'GET' && parts.length === 1) return (await listDebtsLokal(query)) as T;
-      if (method === 'POST' && parts.length === 1) return (await simpanDebtLokal(null, data)) as T;
-      if (method === 'PUT' && numericId !== null) return (await simpanDebtLokal(numericId, data)) as T;
-      if (method === 'DELETE' && numericId !== null) return (await hapusDebtLokal(numericId)) as T;
     }
 
     if (root === 'cash-flows') {

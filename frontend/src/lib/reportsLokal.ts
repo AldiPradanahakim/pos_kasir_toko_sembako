@@ -1,7 +1,6 @@
 import {
   db,
   type DbCashFlow,
-  type DbDebt,
   type DbPurchase,
   type DbPurchaseItem,
   type DbReturn,
@@ -58,7 +57,6 @@ interface DataLaporan {
   sales: DbSale[];
   saleItems: DbSaleItem[];
   cashFlows: DbCashFlow[];
-  debts: DbDebt[];
   shifts: DbShift[];
   products: Product[];
   stock: StockRow[];
@@ -74,7 +72,6 @@ async function muatData(): Promise<DataLaporan> {
     sales,
     saleItems,
     cashFlows,
-    debts,
     shifts,
     products,
     stock,
@@ -87,7 +84,6 @@ async function muatData(): Promise<DataLaporan> {
     db.sales.toArray(),
     db.saleItems.toArray(),
     db.cashFlows.toArray(),
-    db.debts.toArray(),
     db.shifts.toArray(),
     db.products.toArray(),
     db.cachedStock.toArray(),
@@ -101,7 +97,6 @@ async function muatData(): Promise<DataLaporan> {
     sales,
     saleItems,
     cashFlows,
-    debts,
     shifts,
     products,
     stock,
@@ -277,18 +272,6 @@ export async function laporanLokal(pathname: string, params: URLSearchParams): P
     };
     const operasional = kasDalam.filter(kasKeluarOperasional).reduce((a, f) => a + f.jumlah, 0);
 
-    const hutang = data.debts
-      .filter((d) => d.status === 'belum')
-      .reduce(
-        (acc, d) => {
-          const sisa = Math.max(0, d.jumlah - d.dibayar);
-          if (d.tipe === 'piutang') acc.piutang_belum_lunas += sisa;
-          else acc.utang_belum_lunas += sisa;
-          return acc;
-        },
-        { piutang_belum_lunas: 0, utang_belum_lunas: 0 },
-      );
-
     const katMap = new Map<string, { kategori: string; omzet: number; laba: number }>();
     for (const it of data.saleItems) {
       if (!ids.has(it.sale_id)) continue;
@@ -332,7 +315,6 @@ export async function laporanLokal(pathname: string, params: URLSearchParams): P
       stok_menipis,
       nilai_stok: { modal: nilai.modal, jual: nilai.jual },
       kas,
-      hutang_piutang: hutang,
       per_kategori,
       per_kasir,
     };
@@ -1189,53 +1171,43 @@ export async function csvLaporanLokal(
     const opening = flows
       .filter((f) => f.tanggal < from)
       .reduce((a, f) => a + (f.tipe === 'masuk' ? f.jumlah : -f.jumlah), 0);
-    const map = new Map<string, { masuk: number; keluar: number }>();
-    for (const f of flows) {
-      if (f.tanggal < from || f.tanggal > to) continue;
-      const cur = map.get(f.tanggal) ?? { masuk: 0, keluar: 0 };
-      if (f.tipe === 'masuk') cur.masuk += f.jumlah;
-      else cur.keluar += f.jumlah;
-      map.set(f.tanggal, cur);
-    }
+    const dalam = flows
+      .filter((f) => f.tanggal >= from && f.tanggal <= to)
+      .sort(
+        (a, b) =>
+          a.tanggal.localeCompare(b.tanggal) ||
+          a.created_at.localeCompare(b.created_at) ||
+          Number(a.id) - Number(b.id),
+      );
     let saldo = opening;
     let totalMasuk = 0;
     let totalKeluar = 0;
-    const rows: unknown[][] = [['Saldo Awal', '', '', '', '', opening, '']];
-    for (const tanggal of [...map.keys()].sort()) {
-      const v = map.get(tanggal)!;
-      totalMasuk += v.masuk;
-      totalKeluar += v.keluar;
-      saldo += v.masuk - v.keluar;
-      rows.push(['Harian', tanggal, '', v.masuk, v.keluar, saldo, '']);
-    }
-    rows.push(['TOTAL', '', '', totalMasuk, totalKeluar, saldo, '']);
-    const katMap = new Map<
-      string,
-      { kategori: string | null; tipe: string; total: number; baris: number }
-    >();
-    for (const f of flows) {
-      if (f.tanggal < from || f.tanggal > to) continue;
-      const k = `${f.kategori ?? ''}|${f.tipe}`;
-      const cur = katMap.get(k) ?? { kategori: f.kategori, tipe: f.tipe, total: 0, baris: 0 };
-      cur.total += f.jumlah;
-      cur.baris += 1;
-      katMap.set(k, cur);
-    }
-    for (const k of katMap.values()) {
+    const rows: unknown[][] = [['', 'Saldo Awal', '', 'Saldo Awal', '', '', opening]];
+    for (const f of dalam) {
+      if (f.tipe === 'masuk') {
+        totalMasuk += f.jumlah;
+        saldo += f.jumlah;
+      } else {
+        totalKeluar += f.jumlah;
+        saldo -= f.jumlah;
+      }
       rows.push([
-        'Kategori',
-        '',
-        k.kategori,
-        k.tipe === 'masuk' ? k.total : '',
-        k.tipe === 'keluar' ? k.total : '',
-        '',
-        k.baris,
+        f.tanggal,
+        f.keterangan ?? '',
+        f.kategori
+          ? f.kategori.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+          : 'Tanpa kategori',
+        f.tipe === 'masuk' ? 'Masuk' : 'Keluar',
+        f.tipe === 'masuk' ? f.jumlah : '',
+        f.tipe === 'keluar' ? f.jumlah : '',
+        saldo,
       ]);
     }
+    rows.push(['TOTAL', '', '', '', totalMasuk, totalKeluar, saldo]);
     return {
-      filename: `arus-kas-${from}-${to}.csv`,
+      filename: `laporan-arus-keuangan-${from}-${to}.csv`,
       content: buildCsv(
-        ['Bagian', 'Tanggal', 'Kategori', 'Masuk', 'Keluar', 'Saldo', 'Baris'],
+        ['Tanggal', 'Keterangan', 'Kategori', 'Jenis', 'Masuk', 'Keluar', 'Saldo'],
         rows,
       ),
     };

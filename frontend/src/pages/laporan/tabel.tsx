@@ -41,8 +41,6 @@ export const LABEL: Record<string, string> = {
   selisih: 'Selisih',
   subtotal: 'Subtotal',
   diskon: 'Diskon',
-  hutang: 'Hutang',
-  piutang: 'Piutang',
   metode_bayar: 'Metode',
   by_kategori: 'Per Kategori',
   product_name: 'Produk',
@@ -104,14 +102,13 @@ export const LABEL: Record<string, string> = {
   jam: 'Jam',
   shift_mulai: 'Shift Mulai',
   shift_selesai: 'Shift Selesai',
-  jumlah_bon: 'Jumlah Bon',
   telepon: 'Telepon',
   items: 'Item Terjual',
 };
 
 /** Kolom rupiah. `(^|_)saldo` supaya `produk_bersaldo` (jumlah produk) tidak ikut diformat uang. */
 const KOLOM_UANG =
-  /(total|omzet|harga|jual|beli|pembelian|penjualan|laba|modal|dibayar|kembalian|masuk|keluar|(^|_)saldo|sisa|subtotal|pendapatan|biaya|hpp|pengeluaran|pembatalan|nilai|diskon|hutang|piutang|jumlah$|tunai)/;
+  /(total|omzet|harga|jual|beli|pembelian|penjualan|laba|modal|dibayar|kembalian|masuk|keluar|(^|_)saldo|sisa|subtotal|pendapatan|biaya|hpp|pengeluaran|pembatalan|nilai|diskon|jumlah$|tunai)/;
 
 /** Kolom hitungan (qty, selisih stok, jumlah transaksi): tampil apa adanya, bukan rupiah. */
 const KOLOM_HITUNG = /^(qty|jumlah_|produk_|stok_|selisih|total_qty)|(^|_)transaksi$/;
@@ -330,7 +327,7 @@ const toneStat = (k: string, n: number): 'netral' | 'hijau' | 'kuning' => {
   if (k === 'masuk' || k === 'pendapatan' || k === 'laba' || k === 'laba_kotor' || k === 'laba_bersih') {
     return n < 0 ? 'kuning' : 'hijau';
   }
-  if (k === 'keluar' || k === 'biaya' || k === 'saldo' || k === 'sisa' || k === 'hutang' || k === 'piutang') {
+  if (k === 'keluar' || k === 'biaya' || k === 'saldo' || k === 'sisa') {
     return 'kuning';
   }
   return 'netral';

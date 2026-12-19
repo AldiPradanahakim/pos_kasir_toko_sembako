@@ -151,21 +151,10 @@ export default function Struk() {
                 <span>Dibayar</span>
                 <span>{rupiah(data.dibayar)}</span>
               </div>
-              {!data.bon && (
-                <div className="flex justify-between">
-                  <span>Kembalian</span>
-                  <span>{rupiah(data.kembalian)}</span>
-                </div>
-              )}
-              {data.bon && data.total - data.dibayar > 0 && (
-                <>
-                  <div className="garis" />
-                  <div className="flex justify-between font-bold">
-                    <span>SISA (BON)</span>
-                    <span>{rupiah(data.total - data.dibayar)}</span>
-                  </div>
-                </>
-              )}
+              <div className="flex justify-between">
+                <span>Kembalian</span>
+                <span>{rupiah(data.kembalian)}</span>
+              </div>
             </>
           )}
           <div className="garis" />

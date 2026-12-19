@@ -317,25 +317,52 @@ router.get('/reports/cash-flow', requireSuperadmin, async (req, res) => {
   res.json(await cashFlowReport(from, to));
 });
 
-// Satu tabel persegi supaya rapi dibuka di Excel: kolom `Bagian` memisahkan baris
-// harian, baris TOTAL, dan rincian per kategori. Sebelumnya rincian kategori ditumpuk
-// di bawah tajuk yang berbeda, sehingga Excel membacanya sebagai data nyasar.
+// Buku kas bersih untuk Excel: satu header, satu baris per transaksi kas, saldo berjalan.
 router.get('/reports/cash-flow.csv', requireSuperadmin, async (req, res) => {
   const { from, to } = range(req);
-  const r = await cashFlowReport(from, to);
-  const rows = [['Saldo Awal', '', '', '', '', r.saldo_awal, '']];
-  for (const d of r.rows) rows.push(['Harian', d.tanggal, '', d.masuk, d.keluar, d.saldo, '']);
-  rows.push(['TOTAL', '', '', r.total_masuk, r.total_keluar, r.saldo_akhir, '']);
-  for (const k of r.by_kategori) {
+  const { rows: openingRows } = await q(
+    `SELECT COALESCE(SUM(CASE WHEN tipe = 'masuk' THEN jumlah ELSE -jumlah END), 0) AS n
+       FROM cash_flows WHERE tanggal < $1`,
+    [from],
+  );
+  const { rows: flows } = await q(
+    `SELECT to_char(tanggal, 'YYYY-MM-DD') AS tanggal, keterangan, kategori, tipe, jumlah
+       FROM cash_flows
+      WHERE tanggal BETWEEN $1 AND $2
+      ORDER BY tanggal, created_at, id`,
+    [from, to],
+  );
+  let saldo = Number(openingRows[0].n);
+  let totalMasuk = 0;
+  let totalKeluar = 0;
+  const rows = [['', 'Saldo Awal', '', 'Saldo Awal', '', '', saldo]];
+  for (const f of flows) {
+    const jumlah = Number(f.jumlah);
+    if (f.tipe === 'masuk') {
+      totalMasuk += jumlah;
+      saldo += jumlah;
+    } else {
+      totalKeluar += jumlah;
+      saldo -= jumlah;
+    }
+    const kategori = f.kategori
+      ? String(f.kategori).replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+      : 'Tanpa kategori';
     rows.push([
-      'Kategori', '', k.kategori,
-      k.tipe === 'masuk' ? k.total : '', k.tipe === 'keluar' ? k.total : '', '', k.baris,
+      f.tanggal,
+      f.keterangan ?? '',
+      kategori,
+      f.tipe === 'masuk' ? 'Masuk' : 'Keluar',
+      f.tipe === 'masuk' ? jumlah : '',
+      f.tipe === 'keluar' ? jumlah : '',
+      saldo,
     ]);
   }
+  rows.push(['TOTAL', '', '', '', totalMasuk, totalKeluar, saldo]);
   sendCsv(
     res,
-    `arus-kas-${from}-${to}.csv`,
-    ['Bagian', 'Tanggal', 'Kategori', 'Masuk', 'Keluar', 'Saldo', 'Baris'],
+    `laporan-arus-keuangan-${from}-${to}.csv`,
+    ['Tanggal', 'Keterangan', 'Kategori', 'Jenis', 'Masuk', 'Keluar', 'Saldo'],
     rows,
   );
 });
@@ -497,46 +524,6 @@ router.get('/reports/modal', requireSuperadmin, async (req, res) => {
     produk_bersaldo: Number(stored.rows[0].produk),
     modal_terjual: Number(sold.rows[0].modal),
     omzet_periode: Number(sold.rows[0].omzet),
-  });
-});
-
-/** Hutang & piutang + ringkasan yang belum lunas. */
-router.get('/reports/debts', requireSuperadmin, async (req, res) => {
-  const tipe = toStr(req.query.tipe);
-  const status = toStr(req.query.status);
-  if (tipe && tipe !== 'utang' && tipe !== 'piutang') throw new ApiError(422, "tipe harus 'utang' atau 'piutang'");
-  if (status && status !== 'belum' && status !== 'lunas') {
-    throw new ApiError(422, "status harus 'belum' atau 'lunas'");
-  }
-
-  const { rows } = await q(
-    `SELECT d.id, d.tipe, d.pihak, d.jumlah, d.dibayar, d.jumlah - d.dibayar AS sisa,
-            to_char(d.jatuh_tempo, 'YYYY-MM-DD') AS jatuh_tempo, d.keterangan, d.status,
-            d.created_at, u.name AS user_name
-       FROM debts d LEFT JOIN users u ON u.id = d.user_id
-      WHERE ($1::text IS NULL OR d.tipe = $1)
-        AND ($2::text IS NULL OR d.status = $2)
-      ORDER BY d.status, d.created_at DESC, d.id DESC`,
-    [tipe, status],
-  );
-
-  const { rows: sum } = await q(
-    `SELECT COALESCE(SUM(jumlah) FILTER (WHERE tipe = 'utang' AND status = 'belum'), 0) AS utang_belum,
-            COALESCE(SUM(jumlah - dibayar) FILTER (WHERE tipe = 'utang' AND status = 'belum'), 0) AS utang_sisa,
-            COALESCE(SUM(jumlah) FILTER (WHERE tipe = 'piutang' AND status = 'belum'), 0) AS piutang_belum,
-            COALESCE(SUM(jumlah - dibayar) FILTER (WHERE tipe = 'piutang' AND status = 'belum'), 0) AS piutang_sisa
-       FROM debts`,
-    [],
-  );
-
-  res.json({
-    ringkasan: {
-      utang_belum: Number(sum[0].utang_belum),
-      utang_sisa: Number(sum[0].utang_sisa),
-      piutang_belum: Number(sum[0].piutang_belum),
-      piutang_sisa: Number(sum[0].piutang_sisa),
-    },
-    rows,
   });
 });
 

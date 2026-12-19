@@ -220,15 +220,7 @@ function susunOps(
   if (!tanpaBayar) {
     ops.push(...barisKiriKanan(ctx, 'Metode', labelMetode(data.metode_bayar), 12.5, 12.5));
     ops.push(...barisKiriKanan(ctx, 'Dibayar', rupiah(data.dibayar), 12.5, 12.5));
-    if (!data.bon) {
-      ops.push(...barisKiriKanan(ctx, 'Kembalian', rupiah(data.kembalian), 12.5, 12.5));
-    }
-    if (data.bon && data.total - data.dibayar > 0) {
-      ops.push({ t: 'putus' });
-      ops.push(
-        ...barisKiriKanan(ctx, 'SISA (BON)', rupiah(data.total - data.dibayar), 14, 14, true, true),
-      );
-    }
+    ops.push(...barisKiriKanan(ctx, 'Kembalian', rupiah(data.kembalian), 12.5, 12.5));
   }
 
   ops.push({ t: 'putus' });
@@ -364,10 +356,7 @@ function buatTeksStruk(
   if (!tanpaBayar) {
     baris.push(`Metode   : ${labelMetode(data.metode_bayar)}`);
     baris.push(`Dibayar  : ${rupiah(data.dibayar)}`);
-    if (!data.bon) baris.push(`Kembalian: ${rupiah(data.kembalian)}`);
-    if (data.bon && data.total - data.dibayar > 0) {
-      baris.push(`SISA (BON): ${rupiah(data.total - data.dibayar)}`);
-    }
+    baris.push(`Kembalian: ${rupiah(data.kembalian)}`);
   }
   baris.push(garis);
   baris.push('Terima kasih telah berbelanja');

@@ -135,14 +135,12 @@ unitRouter.delete('/:id', ...superadminOnly, async (req, res) => {
 router.use('/units', unitRouter);
 
 /**
- * Pelanggan (untuk bon). Baris dibuat otomatis dari nama di layar kasir, jadi di sini
- * yang perlu ada hanya: daftar + sisa piutangnya, perbaikan nama/telepon, dan nonaktif.
+ * Pelanggan. Baris dibuat otomatis dari nama di layar kasir, jadi di sini yang perlu ada
+ * hanya: daftar + jumlah transaksinya, perbaikan nama/telepon, dan nonaktif.
  * Nama tidak bisa diubah jadi nama yang sudah dipakai pelanggan lain (indeks lower(nama)).
  */
 const COLS_PELANGGAN = `c.id, c.nama, c.telepon, c.catatan, c.is_active, c.created_at,
-  (SELECT COUNT(*) FROM sales s WHERE s.customer_id = c.id) AS jumlah_transaksi,
-  COALESCE((SELECT SUM(d.jumlah - d.dibayar) FROM debts d
-             WHERE d.customer_id = c.id AND d.tipe = 'piutang' AND d.status = 'belum'), 0) AS sisa_piutang`;
+  (SELECT COUNT(*) FROM sales s WHERE s.customer_id = c.id) AS jumlah_transaksi`;
 
 router.get('/customers', async (req, res) => {
   const search = toStr(req.query.q);
@@ -152,7 +150,7 @@ router.get('/customers', async (req, res) => {
        FROM customers c
       WHERE ($1::text IS NULL OR c.nama ILIKE '%' || $1 || '%' OR c.telepon ILIKE '%' || $1 || '%')
         AND ($2::text IS NULL OR c.is_active = ($2 = 'true'))
-      ORDER BY c.is_active DESC, sisa_piutang DESC, c.nama
+      ORDER BY c.is_active DESC, c.nama
       LIMIT $3`,
     [search, aktif === 'true' || aktif === 'false' ? aktif : null, limitOf(req.query.limit, 500)],
   );
@@ -186,7 +184,7 @@ router.put('/customers/:id', ...superadminOnly, async (req, res) => {
   res.json((await q(`SELECT ${COLS_PELANGGAN} FROM customers c WHERE c.id = $1`, [id])).rows[0]);
 });
 
-// Nonaktifkan (bukan hapus): riwayat bon dan transaksinya harus tetap bisa dibaca.
+// Nonaktifkan (bukan hapus): riwayat transaksinya tetap bisa dibaca.
 router.delete('/customers/:id', ...superadminOnly, async (req, res) => {
   const id = toInt(req.params.id);
   if (id === null) throw new ApiError(404, 'Pelanggan tidak ditemukan');

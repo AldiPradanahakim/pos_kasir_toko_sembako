@@ -18,7 +18,6 @@ const TABEL_BACKUP = [
   'stockOpnames',
   'customers',
   'cashFlows',
-  'debts',
   'purchases',
   'purchaseItems',
   'returns',

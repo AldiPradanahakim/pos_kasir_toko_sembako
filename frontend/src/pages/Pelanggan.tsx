@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
 import { Alert, Button, Card, Input, Kosong, Label, Modal, Stat } from '../components/ui';
-import { rupiah } from '../lib/format';
 
 interface Pelanggan {
   id: number;
@@ -10,11 +9,10 @@ interface Pelanggan {
   catatan: string | null;
   is_active: boolean;
   jumlah_transaksi: number;
-  sisa_piutang: number;
 }
 
 /**
- * Master pelanggan. Barisnya sudah terbuat sendiri saat kasir mengisi nama di bon;
+ * Master pelanggan. Baris dibuat otomatis saat kasir mengisi nama pelanggan di transaksi;
  * halaman ini untuk merapikan (nama/telepon) dan menonaktifkan yang sudah tidak datang.
  */
 export default function PelangganPage() {
@@ -97,7 +95,7 @@ export default function PelangganPage() {
   }
 
   async function nonaktifkan(p: Pelanggan) {
-    if (!window.confirm(`Nonaktifkan pelanggan "${p.nama}"? Riwayat bon dan transaksinya tetap tersimpan.`)) return;
+    if (!window.confirm(`Nonaktifkan pelanggan "${p.nama}"? Riwayat transaksinya tetap tersimpan.`)) return;
     setError('');
     try {
       await api.del(`/customers/${p.id}`);
@@ -107,15 +105,14 @@ export default function PelangganPage() {
     }
   }
 
-  const totalPiutang = rows.reduce((a, r) => a + Number(r.sisa_piutang ?? 0), 0);
-  const denganPiutang = rows.filter((r) => Number(r.sisa_piutang) > 0).length;
+  const totalTransaksi = rows.reduce((a, r) => a + Number(r.jumlah_transaksi ?? 0), 0);
 
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div className="min-w-0">
           <h1 className="text-lg font-semibold tracking-tight text-slate-900">Pelanggan</h1>
-          <p className="mt-0.5 text-xs text-slate-600">Rapikan data pelanggan dan pantau sisa piutangnya.</p>
+          <p className="mt-0.5 text-xs text-slate-600">Rapikan data pelanggan dan pantau jumlah transaksinya.</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="secondary" onClick={() => void muat()} disabled={memuat}>
@@ -127,23 +124,16 @@ export default function PelangganPage() {
 
       {error && <Alert>{error}</Alert>}
 
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+      <div className="grid grid-cols-2 gap-2">
         <Stat
           label={hanyaAktif ? 'Pelanggan aktif' : 'Pelanggan tampil'}
           nilai={rows.length.toLocaleString('id-ID')}
           className="border-l-[3px] border-l-teal-700"
         />
         <Stat
-          label="Berpiutang"
-          nilai={denganPiutang.toLocaleString('id-ID')}
-          tone="kuning"
+          label="Total transaksi"
+          nilai={totalTransaksi.toLocaleString('id-ID')}
           className="border-l-[3px] border-l-accent-500"
-        />
-        <Stat
-          label="Total piutang"
-          nilai={rupiah(totalPiutang)}
-          tone={totalPiutang > 0 ? 'kuning' : 'netral'}
-          className="col-span-2 border-l-[3px] border-l-accent-500 sm:col-span-1"
         />
       </div>
 
@@ -180,7 +170,6 @@ export default function PelangganPage() {
             {/* HP: kartu per pelanggan supaya nama dan angka tidak terpotong. */}
             <div className="space-y-1.5 p-2.5 md:hidden">
               {rows.map((p) => {
-                const piutang = Number(p.sisa_piutang) > 0;
                 return (
                   <div
                     key={p.id}
@@ -204,11 +193,8 @@ export default function PelangganPage() {
                         {p.is_active ? 'Aktif' : 'Nonaktif'}
                       </span>
                     </div>
-                    <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[11px] text-slate-600">
-                      <span>{p.jumlah_transaksi} transaksi</span>
-                      <span className={piutang ? 'font-semibold tabular-nums text-slate-900' : 'tabular-nums'}>
-                        Piutang {rupiah(Number(p.sisa_piutang))}
-                      </span>
+                    <div className="mt-1.5 text-[11px] text-slate-600">
+                      {p.jumlah_transaksi} transaksi
                     </div>
                     <div className="mt-1 flex flex-wrap justify-end gap-1">
                       <Button variant="ghost" ukuran="sm" onClick={() => bukaEdit(p)}>
@@ -237,7 +223,6 @@ export default function PelangganPage() {
                     <th className="px-3 py-2 font-semibold">Nama</th>
                     <th className="px-3 py-2 font-semibold">Telepon</th>
                     <th className="px-3 py-2 text-right font-semibold">Transaksi</th>
-                    <th className="px-3 py-2 text-right font-semibold">Sisa Piutang</th>
                     <th className="px-3 py-2 font-semibold">Status</th>
                     <th className="px-3 py-2 text-right font-semibold">Aksi</th>
                   </tr>
@@ -251,13 +236,6 @@ export default function PelangganPage() {
                       </td>
                       <td className="px-3 py-2 text-xs tabular-nums text-slate-600">{p.telepon || '-'}</td>
                       <td className="px-3 py-2 text-right tabular-nums">{p.jumlah_transaksi}</td>
-                      <td
-                        className={`px-3 py-2 text-right font-medium tabular-nums ${
-                          Number(p.sisa_piutang) > 0 ? 'text-slate-900' : 'text-slate-600'
-                        }`}
-                      >
-                        {rupiah(Number(p.sisa_piutang))}
-                      </td>
                       <td className="px-3 py-2">
                         <span
                           className={`rounded-full border px-1.5 py-0.5 text-[10px] font-medium ${

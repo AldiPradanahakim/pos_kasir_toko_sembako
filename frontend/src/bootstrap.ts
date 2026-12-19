@@ -181,3 +181,46 @@ export async function bootstrapLokal(): Promise<void> {
   sessionStorage.removeItem('th_user');
   await pastikanSuperadminAktif();
 }
+
+/**
+ * Kembalikan data lokal ke kondisi awal seed: kosongkan seluruh transaksi, pelanggan,
+ * mutasi stok, pengaturan, dan master produk, lalu impor ulang master + stok dari seed.
+ * Akun pengguna dipertahankan supaya pemilik tetap bisa masuk setelah reset.
+ */
+export async function resetDataLokal(): Promise<void> {
+  await db.open();
+  const data = seed as unknown as SeedFile;
+  const products = siapkanProduk(data);
+  const stokAwal = petaStok(data);
+  const cachedStock = products.map((p) =>
+    barisStok(
+      p,
+      stokAwal.get(p.id) ?? 0,
+      p.units.map((u) => ({ unit_id: u.unit_id, unit_name: u.unit_name, isi: u.isi })),
+    ),
+  );
+  const tables = db.tables.filter((t) => t.name !== 'users');
+  await db.transaction('rw', tables, async () => {
+    for (const tabel of tables) await tabel.clear();
+    await db.categories.bulkPut(data.categories);
+    await db.units.bulkPut(data.units);
+    await db.products.bulkPut(products);
+    await db.productUnits.bulkPut(products.flatMap((p) => barisProductUnit(p.id, p)));
+    await db.cachedStock.bulkPut(cachedStock);
+    await db.settings.bulkPut([
+      { key: 'toko_nama', value: 'Toko Hakim' },
+      { key: 'alamat', value: '' },
+      { key: 'telepon', value: '' },
+      { key: 'offline_seed', value: OFFLINE_SEED_VERSION },
+      { key: 'seed_source', value: SEED_SOURCE },
+    ]);
+  });
+  try {
+    localStorage.removeItem('th_shift');
+    localStorage.removeItem('th_terbuka');
+  } catch {
+    /* abaikan */
+  }
+  window.dispatchEvent(new Event('th-shift-berubah'));
+  await pastikanSuperadminAktif();
+}

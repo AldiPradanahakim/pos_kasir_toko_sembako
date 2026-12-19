@@ -14,7 +14,7 @@ Semua fitur berikut tersedia **offline penuh** (kecuali Scan Nota AI yang butuh 
 
 - **Penjualan:** Kasir, Scan Nota (AI untuk nota tulisan tangan + OCR offline untuk nota cetak), keranjang, ubah harga dengan alasan, pembayaran tunai, cetak/lihat Struk, Riwayat transaksi.
 - **Kas:** buka/tutup kas dengan modal awal dan uang fisik, Kas Keluar, rekonsiliasi, Riwayat Kas.
-- **Transaksi lain:** Retur, Hutang & Piutang (termasuk bon/pelunasan), Pelanggan, Pembelian.
+- **Transaksi lain:** Retur, Pelanggan, Pembelian.
 - **Stok:** Stok, Stok Scan (OCR nota supplier), Stok Opname, izin jual stok minus per produk.
 - **Master data:** Produk, Kategori, Satuan (termasuk inisial satuan), Pengguna/Superadmin.
 - **Laporan & pemilik:** Dashboard, Arus Keuangan, Laporan (penjualan, laba, stok, kas, dll.), Jejak Audit.
@@ -22,7 +22,7 @@ Semua fitur berikut tersedia **offline penuh** (kecuali Scan Nota AI yang butuh 
 
 Ada dua peran:
 
-- **Kasir** — melayani penjualan dan kas, Riwayat, Retur, Hutang & Piutang, Stok, Stok Scan, dan Pembelian.
+- **Kasir** — melayani penjualan dan kas, Riwayat, Retur, Stok, Stok Scan, dan Pembelian.
 - **Superadmin** — semua akses kasir ditambah master data, koreksi, Stok Opname, Riwayat Kas, Pelanggan, Dashboard, Arus Keuangan, Laporan, Pengaturan, Pengguna, dan Jejak Audit. Pembatasan peran diterapkan di logika lokal aplikasi.
 
 ## Data & Penyimpanan
