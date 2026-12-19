@@ -7,7 +7,17 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['icons/icon-192.png', 'icons/icon-512.png', 'favicon.svg'],
+      includeAssets: [
+        'icons/icon-192.png',
+        'icons/icon-512.png',
+        'logo-toko-hakim.svg',
+        'logo-toko-hakim-hitam.svg',
+        'favicon.svg',
+        'favicon.png',
+        'favicon.ico',
+        'apple-touch-icon.png',
+        'fonts/plus-jakarta-sans-latin.woff2',
+      ],
       manifest: {
         name: 'Toko Hakim POS',
         short_name: 'Toko Hakim',
@@ -16,8 +26,8 @@ export default defineConfig({
         start_url: '/',
         scope: '/',
         display: 'standalone',
-        theme_color: '#0f766e',
-        background_color: '#ffffff',
+        theme_color: '#17603F',
+        background_color: '#F4F5F3',
         icons: [
           { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
           { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'maskable' },

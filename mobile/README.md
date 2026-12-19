@@ -44,13 +44,29 @@ Pasang ke perangkat yang terhubung lewat USB:
 adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
+### Alur uji coba (emulator vs HP)
+
+Android Studio harus dibuka pada folder **`mobile/android`** (bukan `mobile/` atau akar repo).
+Tombol **Run** membangun varian **debug**; ia tidak menjalankan build frontend. Jadi urutannya:
+
+1. Ubah kode di `frontend/` bila perlu.
+2. `cd mobile && npm run sync` — build frontend, salin ke `www/`, lalu `cap sync android`.
+3. Tekan **Run** (`Shift+F10`) di Android Studio pada perangkat/emulator yang dipilih. APK debug
+   langsung terpasang menimpa versi sebelumnya (data aplikasi tetap).
+
+Karena `keystore.properties` ada, varian debug kini ditandatangani dengan kunci yang sama dengan
+release. Debug dan release bisa saling menimpa di perangkat yang sama tanpa uninstall. Untuk HP
+nyata tetap pakai APK release (`npm run apk:release` lalu `adb install -r` atas berkas
+`app-release.apk`) agar tidak ada build `DEBUGGABLE` yang tertinggal di HP kasir. Setiap rilis ke
+HP: naikkan `versionCode` di `android/app/build.gradle`.
+
 Perintah lain:
 
 | Perintah | Isi |
 |---|---|
 | `npm run www` | hanya menyalin `../frontend/dist` ke `www/` (tanpa build ulang frontend) |
 | `npm run sync` | build frontend + salin + `cap sync android` |
-| `npm run apk:release` | `assembleRelease` — **belum ditandatangani**, lihat bagian Rilis di bawah |
+| `npm run apk:release` | `assembleRelease` — ditandatangani bila `android/keystore.properties` ada, lihat bagian Rilis di bawah |
 | `npm run buka` | buka proyek di Android Studio |
 
 `www/` dan `android/app/src/main/assets/public/` adalah hasil salinan; jangan diedit tangan.
@@ -96,7 +112,7 @@ tiap pagi. Logout menghapus centang tersebut.
 ## Ikon dan splash
 
 `scripts/gen-android-icons.mjs` membuat ikon launcher, adaptive icon, dan splash dari desain yang
-sama dengan ikon PWA (huruf **TH** putih di teal `#0f766e`). Jalankan ulang setelah desain berubah:
+sama dengan ikon PWA dari logo resmi `frontend/public/logo-toko-hakim.svg` (hijau `#17603F`). Jalankan ulang setelah desain berubah:
 
 ```bash
 node scripts/gen-android-icons.mjs
@@ -108,6 +124,8 @@ node scripts/gen-android-icons.mjs
 
 `npm run apk:release` menandatangani APK bila `android/keystore.properties` ada. Berkas itu sudah
 dibuat di mesin ini bersama `android/toko-hakim.jks`; keduanya **tidak ikut repo** (`.gitignore`).
+Varian debug memakai kunci yang sama sehingga hasil Run dari Android Studio bisa memperbarui
+instalasi release di perangkat yang sama (dan sebaliknya).
 Hasilnya:
 
 ```

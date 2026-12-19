@@ -42,52 +42,60 @@ export default function GantiPasswordWajib() {
   }
 
   return (
-    <div className="flex min-h-dvh justify-center overflow-y-auto bg-slate-100 p-4">
-      <form onSubmit={kirim} className="my-auto w-full max-w-sm rounded-lg border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-        <h1 className="text-xl font-bold text-teal-800">Buat Password Baru</h1>
-        <p className="mb-4 text-sm text-slate-600">
-          Anda berhasil masuk. Akun <strong>{user?.username}</strong> masih memakai password bawaan
-          atau password yang baru direset superadmin, jadi passwordnya harus diganti dulu sebelum
-          aplikasi bisa dipakai.
+    <div className="flex min-h-dvh justify-center overflow-y-auto bg-paper p-3">
+      <form
+        onSubmit={kirim}
+        className="my-auto w-full max-w-sm rounded-xl border border-slate-200 border-t-4 border-t-teal-700 bg-white p-4 sm:p-5"
+      >
+        <div className="mb-3 flex items-center gap-3">
+          <img
+            src="/logo-toko-hakim.svg"
+            alt="Logo Toko Hakim"
+            className="h-10 w-10 shrink-0 object-contain"
+          />
+          <div className="min-w-0">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-teal-700">Toko Hakim</p>
+            <h1 className="mt-0.5 text-lg font-semibold tracking-tight text-slate-900">Buat Password Baru</h1>
+          </div>
+        </div>
+        <p className="mb-3 mt-1 text-xs leading-5 text-slate-600">
+          Akun <strong className="text-slate-800">{user?.username}</strong> masih memakai password bawaan atau
+          hasil reset superadmin. Ganti password dulu sebelum aplikasi bisa dipakai.
         </p>
-        <div className="mb-4 rounded-md bg-slate-50 p-3 text-sm text-slate-700">
-          <p className="font-medium">Aturan password baru:</p>
-          <ul className="mt-1 list-inside list-disc text-slate-600">
+        <div className="mb-3 rounded-md border border-slate-200 bg-slate-50 p-2.5 text-xs text-slate-700">
+          <p className="font-semibold text-slate-800">Aturan password baru</p>
+          <ul className="mt-1 list-inside list-disc space-y-0.5 text-[11px] text-slate-600">
             <li>minimal 10 karakter</li>
             <li>berisi huruf dan angka</li>
             <li>tidak sama dengan username</li>
           </ul>
         </div>
 
-        <div className="mb-3">
+        <div className="mb-2.5">
           <Label>Password saat ini</Label>
           <InputPassword
             value={lama}
             onChange={(e) => setLama(e.target.value)}
             autoComplete="current-password"
             required
-            className="py-3"
           />
-          <p className="mt-1 text-xs text-slate-500">Password yang baru saja Anda ketik di halaman masuk.</p>
         </div>
-        <div className="mb-3">
+        <div className="mb-2.5">
           <Label>Password baru</Label>
           <InputPassword
             value={baru}
             onChange={(e) => setBaru(e.target.value)}
             autoComplete="new-password"
             required
-            className="py-3"
           />
         </div>
-        <div className="mb-4">
+        <div className="mb-3">
           <Label>Ulangi password baru</Label>
           <InputPassword
             value={ulangi}
             onChange={(e) => setUlangi(e.target.value)}
             autoComplete="new-password"
             required
-            className="py-3"
           />
         </div>
 

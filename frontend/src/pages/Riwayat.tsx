@@ -3,12 +3,61 @@ import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { Alert, Button, Card, Input, Kosong, Label, Modal, Select } from '../components/ui';
-import { db } from '../db';
-import { formatTanggalJam, labelMetode, rupiah, tanggalLokal } from '../lib/format';
-import { useOnline } from '../lib/useOnline';
+import { bacaSettings, db } from '../db';
+import { simpanTeks } from '../lib/berkas';
+import { formatTanggal, formatTanggalJam, labelMetode, rupiah, tanggalLokal } from '../lib/format';
+import { cetakHalaman } from '../lib/print';
 import { useAuth } from '../store';
 import { ulangiPenjualanDitolak } from '../sync';
 import type { Sale } from '../types';
+
+/** Baris daftar penjualan membawa `items_count` dari API lokal (opsional di tipe Sale). */
+type SaleRiwayat = Sale & { items_count?: number };
+
+function selCsv(nilai: unknown): string {
+  const s = nilai == null ? '' : String(nilai);
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+/** CSV transaksi yang sedang tampil (sudah mengikuti filter tanggal, status, dan pencarian). */
+function buatCsvRiwayat(rows: Sale[], toko: string, periode: string, status: string, cari: string): string {
+  const baris: (string | number)[][] = [];
+  baris.push([toko]);
+  baris.push(['Riwayat Transaksi']);
+  baris.push(['Periode', periode]);
+  baris.push(['Status', status || 'Semua status']);
+  baris.push(['Pencarian', cari.trim() || '-']);
+  baris.push(['Dicetak', formatTanggalJam(new Date().toISOString())]);
+  baris.push([]);
+  baris.push([
+    'No Struk',
+    'Tanggal',
+    'Kasir',
+    'Pelanggan',
+    'Metode',
+    'Total',
+    'Dibayar',
+    'Kembalian',
+    'Status',
+    'Jumlah Item',
+  ]);
+  for (const s of rows) {
+    const jumlahItem = (s as SaleRiwayat).items_count ?? (s.items ? s.items.length : '');
+    baris.push([
+      s.no_struk ?? s.uuid,
+      formatTanggalJam(s.created_at),
+      s.user_name ?? s.user?.name ?? '-',
+      s.nama_pelanggan ?? s.customer_nama ?? '',
+      labelMetode(s.metode_bayar),
+      s.total,
+      s.dibayar,
+      s.kembalian,
+      s.status === 'dibatalkan' ? 'Dibatalkan' : 'Selesai',
+      jumlahItem,
+    ]);
+  }
+  return `\uFEFF${baris.map((r) => r.map(selCsv).join(',')).join('\r\n')}\r\n`;
+}
 
 /**
  * Transaksi yang sudah tercetak/dibayar bersifat FINAL: tidak ada tombol "Batalkan Transaksi".
@@ -22,7 +71,6 @@ const LABEL_STATUS: Record<string, string> = {
 };
 
 export default function Riwayat() {
-  const online = useOnline();
   const user = useAuth((s) => s.user);
   const navigate = useNavigate();
   const superadmin = user?.role === 'superadmin';
@@ -39,8 +87,12 @@ export default function Riwayat() {
   const [hapus, setHapus] = useState<Sale | null>(null);
   const [purge, setPurge] = useState(false);
   const [mengirim, setMengirim] = useState<string | null>(null);
+  const [pesanEkspor, setPesanEkspor] = useState('');
+  const [galatEkspor, setGalatEkspor] = useState('');
 
   const pending = useLiveQuery(() => db.pendingSales.orderBy('created_at').toArray(), [], []);
+  const setting = useLiveQuery(() => bacaSettings(), []);
+  const toko = setting?.toko_nama?.trim() || 'Toko Hakim';
 
   /**
    * Kirim ulang penjualan yang ditolak server. Hasilnya dibaca ulang dari Dexie, bukan dari
@@ -53,9 +105,9 @@ export default function Riwayat() {
     try {
       await ulangiPenjualanDitolak(uuid);
       const sisa = await db.pendingSales.get(uuid);
-      if (!sisa) setSukses('Transaksi berhasil dikirim ke server.');
-      else if (sisa.status === 'gagal') setError(`Masih ditolak server: ${sisa.error ?? 'alasan tidak tercatat'}`);
-      else setSukses('Dikirim ulang. Menunggu jawaban server, cek lagi sebentar.');
+      if (!sisa) setSukses('Transaksi berhasil disinkronkan.');
+      else if (sisa.status === 'gagal') setError(`Masih ditolak: ${sisa.error ?? 'alasan tidak tercatat'}`);
+      else setSukses('Dikirim ulang. Menunggu sinkron, cek lagi sebentar.');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Gagal mengirim ulang');
     } finally {
@@ -109,17 +161,106 @@ export default function Riwayat() {
     }
   }
 
-  return (
-    <div className="space-y-4">
-      <h1 className="text-lg font-semibold">Riwayat Transaksi</h1>
+  async function unduhCsv() {
+    if (!tampil.length) return;
+    setPesanEkspor('');
+    setGalatEkspor('');
+    const nama = `riwayat-${dari || 'semua'}-sd-${sampai || 'semua'}.csv`;
+    const periode = `${dari ? formatTanggal(dari) : 'awal'} s/d ${sampai ? formatTanggal(sampai) : 'akhir'}`;
+    try {
+      const csv = buatCsvRiwayat(tampil, toko, periode, status, q);
+      if (await simpanTeks(nama, csv, 'text/csv;charset=utf-8')) {
+        setPesanEkspor(`Berkas ${nama} disimpan/diunduh.`);
+      } else {
+        setGalatEkspor(`Gagal menyimpan berkas ${nama}.`);
+      }
+    } catch (e) {
+      setGalatEkspor(e instanceof Error ? e.message : 'Gagal membuat berkas CSV riwayat.');
+    }
+  }
 
-      {!online && <Alert tone="info">Riwayat transaksi hanya bisa dibuka saat online.</Alert>}
-      {sukses && <Alert tone="sukses">{sukses}</Alert>}
-      {error && <Alert>{error}</Alert>}
+  return (
+    <div className="space-y-3">
+      <div className="no-print flex flex-wrap items-end justify-between gap-2">
+        <div className="min-w-0">
+          <h1 className="text-lg font-semibold tracking-tight text-slate-900">Riwayat Transaksi</h1>
+          <p className="mt-0.5 text-xs text-slate-600">Cari struk, cetak ulang, dan periksa transaksi yang tertunda.</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="secondary" onClick={() => void cetakHalaman()} disabled={!tampil.length}>
+            Cetak / PDF
+          </Button>
+          <Button variant="secondary" onClick={() => void unduhCsv()} disabled={!tampil.length}>
+            Unduh CSV
+          </Button>
+        </div>
+      </div>
+
+      <div className="no-print space-y-2">
+        {sukses && <Alert tone="sukses">{sukses}</Alert>}
+        {error && <Alert>{error}</Alert>}
+        {pesanEkspor && <Alert tone="sukses">{pesanEkspor}</Alert>}
+        {galatEkspor && <Alert>{galatEkspor}</Alert>}
+      </div>
 
       {pending.length > 0 && (
-        <Card title={`Menunggu sinkron (${pending.length})`}>
-          <div className="tabel-scroll">
+        <Card
+          className="no-print"
+          title={
+            <span className="flex items-center gap-2">
+              <span className="h-3.5 w-[3px] rounded-full bg-accent-500" />
+              Menunggu sinkron
+              <span className="rounded-full border border-accent-300 bg-accent-50 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-slate-900">
+                {pending.length}
+              </span>
+            </span>
+          }
+        >
+          {/* HP: kartu per transaksi tertunda. */}
+          <ul className="space-y-1.5 md:hidden">
+            {pending.map((p) => (
+              <li
+                key={p.uuid}
+                className="min-w-0 rounded-md border border-slate-200 border-l-[3px] border-l-accent-500 bg-white p-2.5"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <span className="min-w-0 break-all font-mono text-xs">OFF-{p.uuid.slice(0, 8)}</span>
+                </div>
+                <p className="mt-1 text-xs text-slate-500">{formatTanggalJam(p.created_at)}</p>
+                {p.status === 'gagal' ? (
+                  <div className="mt-1">
+                    <span className="rounded-full border border-accent-300 bg-accent-50 px-1.5 py-0.5 text-[10px] font-medium text-slate-900">
+                      gagal sinkron
+                    </span>
+                    <p className="mt-1 break-words text-[11px] text-slate-700">{p.error ?? 'Alasan tidak tercatat'}</p>
+                  </div>
+                ) : (
+                  <span className="mt-1 inline-block rounded-full border border-accent-300 bg-accent-50 px-1.5 py-0.5 text-[10px] font-medium text-slate-900">
+                    menunggu sinkron
+                  </span>
+                )}
+                <div className="mt-2 flex flex-wrap justify-end gap-1">
+                  <Link to={`/kasir/struk/${p.uuid}`}>
+                    <Button variant="ghost" ukuran="sm">
+                      Struk
+                    </Button>
+                  </Link>
+                  {p.status === 'gagal' && (
+                    <Button
+                      variant="secondary"
+                      ukuran="sm"
+                      disabled={mengirim === p.uuid}
+                      onClick={() => void kirimUlang(p.uuid)}
+                    >
+                      {mengirim === p.uuid ? 'Mengirim…' : 'Kirim Ulang'}
+                    </Button>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+
+          <div className="tabel-scroll hidden md:block">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-slate-100 text-left text-xs uppercase text-slate-500">
@@ -137,15 +278,15 @@ export default function Riwayat() {
                     <td className="py-2">
                       {p.status === 'gagal' ? (
                         <div>
-                          <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs text-red-700">
-                            ditolak server
+                          <span className="rounded-full border border-accent-300 bg-accent-50 px-1.5 py-0.5 text-[10px] font-medium text-slate-900">
+                            gagal sinkron
                           </span>
-                          <p className="mt-1 max-w-xs break-words text-xs text-red-700">
+                          <p className="mt-1 max-w-xs break-words text-[11px] text-slate-700">
                             {p.error ?? 'Alasan tidak tercatat'}
                           </p>
                         </div>
                       ) : (
-                        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-800">
+                        <span className="rounded-full border border-accent-300 bg-accent-50 px-1.5 py-0.5 text-[10px] font-medium text-slate-900">
                           menunggu sinkron
                         </span>
                       )}
@@ -158,7 +299,7 @@ export default function Riwayat() {
                         {p.status === 'gagal' && (
                           <Button
                             variant="secondary"
-                            disabled={!online || mengirim === p.uuid}
+                            disabled={mengirim === p.uuid}
                             onClick={() => void kirimUlang(p.uuid)}
                           >
                             {mengirim === p.uuid ? 'Mengirim…' : 'Kirim Ulang'}
@@ -172,27 +313,33 @@ export default function Riwayat() {
             </table>
           </div>
           {pending.some((p) => p.status === 'gagal') && (
-            <p className="mt-3 text-sm text-slate-600">
-              Transaksi yang ditolak tetap tercatat di toko dan struknya sudah diserahkan ke pembeli,
-              jadi jangan dihapus. Perbaiki penyebabnya di server (mis. stok barang dikurangi perangkat
-              lain), lalu tekan <strong>Kirim Ulang</strong>. Bila stoknya memang habis, superadmin dapat
-              memberi izin jual stok kosong untuk barang itu di halaman Produk.
+            <p className="mt-2.5 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-2 text-[11px] leading-4 text-slate-600">
+              Transaksi tetap tercatat dan struknya sudah diserahkan ke pembeli. Perbaiki penyebabnya
+              (mis. stok barang habis), lalu tekan <strong>Kirim Ulang</strong>.
             </p>
           )}
         </Card>
       )}
 
-      <Card title="Filter">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          <div>
+      <Card
+        className="no-print"
+        title={
+          <span className="flex items-center gap-2">
+            <span className="h-3.5 w-[3px] rounded-full bg-teal-700" />
+            Filter
+          </span>
+        }
+      >
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-2 lg:grid-cols-5 lg:items-end">
+          <div className="min-w-0">
             <Label>Dari tanggal</Label>
             <Input type="date" value={dari} onChange={(e) => setDari(e.target.value)} />
           </div>
-          <div>
+          <div className="min-w-0">
             <Label>Sampai tanggal</Label>
             <Input type="date" value={sampai} onChange={(e) => setSampai(e.target.value)} />
           </div>
-          <div>
+          <div className="min-w-0">
             <Label>Status</Label>
             <Select value={status} onChange={(e) => setStatus(e.target.value)}>
               <option value="">Semua</option>
@@ -200,49 +347,75 @@ export default function Riwayat() {
               <option value="dibatalkan">Dibatalkan</option>
             </Select>
           </div>
-          <div>
-            <Label>Cari (no struk / pelanggan / kasir)</Label>
+          <div className="col-span-2 min-w-0 sm:col-span-1">
+            <Label>Cari no struk / pelanggan / kasir</Label>
             <Input
               type="search"
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="INV-…"
               aria-label="Cari transaksi"
+              className="text-xs"
             />
           </div>
-          <div className="flex items-end">
-            <Button className="w-full" onClick={muat} disabled={!online || memuat}>
+          <div className="col-span-2 flex items-end lg:col-span-1">
+            <Button className="w-full" onClick={muat} disabled={memuat}>
               {memuat ? 'Memuat…' : 'Tampilkan'}
             </Button>
           </div>
         </div>
       </Card>
 
-      <Card
-        title={`Transaksi (${tampil.length})`}
-        actions={
-          superadmin ? (
-            <Button variant="danger" ukuran="sm" disabled={!online} onClick={() => setPurge(true)}>
-              Hapus Riwayat per Tanggal
-            </Button>
-          ) : undefined
-        }
-      >
+      <div className="area-laporan space-y-3">
+        <div className="hidden print:block">
+          <p className="text-base font-bold">{toko}</p>
+          <p className="mt-1 text-sm font-semibold">Riwayat Transaksi</p>
+          <p className="text-xs">
+            Periode: {dari ? formatTanggal(dari) : 'awal'} s/d {sampai ? formatTanggal(sampai) : 'akhir'}
+            {status ? ` · Status: ${LABEL_STATUS[status] ?? status}` : ''}
+            {q.trim() ? ` · Pencarian: ${q.trim()}` : ''}
+          </p>
+          <p className="text-xs">Dicetak: {formatTanggalJam(new Date().toISOString())}</p>
+        </div>
+
+        <Card
+          padat
+          title={
+            <span className="flex items-center gap-2">
+              <span className="h-3.5 w-[3px] rounded-full bg-teal-700" />
+              Transaksi
+              <span className="rounded-full border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-slate-600">
+                {tampil.length}
+              </span>
+            </span>
+          }
+          actions={
+            superadmin ? (
+              <Button variant="danger" ukuran="sm" className="no-print" onClick={() => setPurge(true)}>
+                Hapus Riwayat per Tanggal
+              </Button>
+            ) : undefined
+          }
+        >
         {/* HP: kartu satu kolom. Tabel lebar hanya muncul dari md ke atas. */}
-        <ul className="space-y-2 md:hidden">
+        <ul className="space-y-1.5 p-2.5 md:hidden print:hidden">
           {tampil.map((s) => (
-            <li key={s.id} className="min-w-0 rounded-md border border-slate-200 p-3">
+            <li
+              key={s.id}
+              className={`min-w-0 rounded-md border border-slate-200 border-l-[3px] bg-white p-2.5 ${
+                s.status === 'dibatalkan' ? 'border-l-red-400' : 'border-l-teal-700/70'
+              }`}
+            >
               <div className="flex items-start justify-between gap-2">
                 <span className="min-w-0 break-all font-mono text-xs">{s.no_struk ?? s.uuid.slice(0, 8)}</span>
                 <PilStatus status={s.status} />
               </div>
               <p className="mt-1 text-xs text-slate-500">{formatTanggalJam(s.created_at)}</p>
               <p className="text-xs text-slate-500">Kasir: {s.user_name ?? '-'}</p>
-              <p className="mt-1 text-base font-bold">{rupiah(s.total)}</p>
+              <p className="mt-1 text-lg font-bold tabular-nums text-slate-900">{rupiah(s.total)}</p>
               <AksiTransaksi
                 sale={s}
                 superadmin={superadmin}
-                online={online}
                 tumpuk
                 onDetail={bukaDetail}
                 onCetak={(uuid) => navigate(`/kasir/struk/${uuid}`)}
@@ -252,10 +425,10 @@ export default function Riwayat() {
           ))}
         </ul>
 
-        <div className="tabel-scroll hidden md:block">
+        <div className="tabel-scroll hidden md:block print:block">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-slate-100 text-left text-xs uppercase text-slate-500">
+              <tr className="border-b border-slate-200 bg-slate-50/60 text-left text-[11px] uppercase tracking-wide text-slate-500">
                 <th className="py-2">No struk</th>
                 <th className="py-2">Waktu</th>
                 <th className="py-2">Kasir</th>
@@ -272,7 +445,7 @@ export default function Riwayat() {
                   <td className="whitespace-nowrap py-2">{formatTanggalJam(s.created_at)}</td>
                   <td className="py-2">{s.user_name ?? '-'}</td>
                   <td className="py-2">{labelMetode(s.metode_bayar)}</td>
-                  <td className="py-2 text-right">{rupiah(s.total)}</td>
+                  <td className="py-2 text-right font-semibold tabular-nums text-slate-900">{rupiah(s.total)}</td>
                   <td className="py-2">
                     <PilStatus status={s.status} />
                   </td>
@@ -280,7 +453,6 @@ export default function Riwayat() {
                     <AksiTransaksi
                       sale={s}
                       superadmin={superadmin}
-                      online={online}
                       tumpuk={false}
                       onDetail={bukaDetail}
                       onCetak={(uuid) => navigate(`/kasir/struk/${uuid}`)}
@@ -292,11 +464,12 @@ export default function Riwayat() {
             </tbody>
           </table>
         </div>
-        {!rows.length && <Kosong>Belum ada transaksi pada rentang ini. Klik "Tampilkan" untuk memuat.</Kosong>}
+        {!rows.length && <Kosong>Belum ada transaksi pada rentang ini.</Kosong>}
         {!!rows.length && !tampil.length && (
           <Kosong>Tidak ada transaksi yang cocok dengan pencarian "{q.trim()}".</Kosong>
         )}
-      </Card>
+        </Card>
+      </div>
 
       <Modal
         open={!!detail}
@@ -315,7 +488,29 @@ export default function Riwayat() {
               {detail.nama_pelanggan && <p>Tuan/Nyonya: {detail.nama_pelanggan}</p>}
               {detail.status === 'dibatalkan' && <p className="sm:col-span-2">Alasan batal: {detail.alasan_batal}</p>}
             </div>
-            <div className="tabel-scroll">
+            {/* HP: kartu per item supaya kolom harga tidak berdesakan. */}
+            <ul className="space-y-2 md:hidden">
+              {(detail.items ?? []).map((it, i) => (
+                <li key={i} className="min-w-0 rounded-md border border-slate-200 p-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="min-w-0 break-words text-sm font-medium">
+                      {it.product_name ?? `#${it.product_id}`}
+                    </p>
+                    <p className="shrink-0 text-sm font-semibold">{rupiah(it.subtotal)}</p>
+                  </div>
+                  <p className="mt-1 text-xs text-slate-600">
+                    {it.qty} {it.unit_name} × {rupiah(it.harga_snapshot)}
+                  </p>
+                  {it.alasan_ubah_harga && (
+                    <p className="mt-1 break-words text-xs text-slate-600">
+                      Alasan ubah harga: {it.alasan_ubah_harga}
+                    </p>
+                  )}
+                </li>
+              ))}
+            </ul>
+
+            <div className="tabel-scroll hidden md:block">
               <table className="w-full">
                 <thead>
                   <tr className="border-b border-slate-100 text-left text-xs uppercase text-slate-500">
@@ -332,7 +527,7 @@ export default function Riwayat() {
                       <td className="py-2">
                         {it.product_name ?? `#${it.product_id}`}
                         {it.alasan_ubah_harga && (
-                          <span className="block text-xs text-amber-700">Alasan ubah harga: {it.alasan_ubah_harga}</span>
+                          <span className="block text-xs text-slate-600">Alasan ubah harga: {it.alasan_ubah_harga}</span>
                         )}
                       </td>
                       <td className="py-2">{it.unit_name}</td>
@@ -344,10 +539,16 @@ export default function Riwayat() {
                 </tbody>
               </table>
             </div>
-            <div className="flex flex-wrap justify-end gap-x-6 gap-y-1 border-t border-slate-100 pt-2">
-              <span>Total {rupiah(detail.total)}</span>
-              <span>Dibayar {rupiah(detail.dibayar)}</span>
-              <span>Kembalian {rupiah(detail.kembalian)}</span>
+            <div className="flex flex-wrap items-end justify-end gap-x-6 gap-y-1 border-t border-slate-100 pt-2">
+              <span className="text-xs text-slate-600">
+                Total <b className="ml-1 text-base font-bold tabular-nums text-slate-900">{rupiah(detail.total)}</b>
+              </span>
+              <span className="text-xs text-slate-600">
+                Dibayar <b className="ml-1 tabular-nums text-slate-900">{rupiah(detail.dibayar)}</b>
+              </span>
+              <span className="text-xs text-slate-600">
+                Kembalian <b className="ml-1 tabular-nums text-slate-900">{rupiah(detail.kembalian)}</b>
+              </span>
             </div>
           </div>
         )}
@@ -385,8 +586,8 @@ function PilStatus({ status }: { status: string }) {
   const batal = status === 'dibatalkan';
   return (
     <span
-      className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs ${
-        batal ? 'bg-red-100 text-red-700' : 'bg-teal-50 text-teal-700'
+      className={`whitespace-nowrap rounded-full border px-1.5 py-0.5 text-[10px] font-medium ${
+        batal ? 'border-red-200 bg-red-50 text-red-800' : 'border-teal-200 bg-teal-50 text-teal-800'
       }`}
     >
       {batal ? 'Dibatalkan' : 'Selesai'}
@@ -397,7 +598,6 @@ function PilStatus({ status }: { status: string }) {
 function AksiTransaksi({
   sale,
   superadmin,
-  online,
   tumpuk,
   onDetail,
   onCetak,
@@ -405,7 +605,6 @@ function AksiTransaksi({
 }: {
   sale: Sale;
   superadmin: boolean;
-  online: boolean;
   /** true = tombol ditumpuk penuh selebar kartu (tampilan HP). */
   tumpuk: boolean;
   onDetail: (id: number) => void;
@@ -415,7 +614,7 @@ function AksiTransaksi({
   const ukuran = tumpuk ? 'md' : 'sm';
   const lebar = tumpuk ? 'w-full' : '';
   return (
-    <div className={tumpuk ? 'mt-2 grid gap-2' : 'flex justify-end gap-1'}>
+    <div className={tumpuk ? 'no-print mt-2 grid gap-2' : 'no-print flex justify-end gap-1'}>
       <Button variant="ghost" ukuran={ukuran} className={lebar} onClick={() => onDetail(sale.id)}>
         Detail
       </Button>
@@ -423,7 +622,7 @@ function AksiTransaksi({
         Cetak ulang
       </Button>
       {superadmin && (
-        <Button variant="danger" ukuran={ukuran} className={lebar} disabled={!online} onClick={() => onHapus(sale)}>
+        <Button variant="danger" ukuran={ukuran} className={lebar} onClick={() => onHapus(sale)}>
           Hapus Permanen
         </Button>
       )}
@@ -578,14 +777,14 @@ function FormPurge({
         </span>
       </label>
 
-      <label className="flex min-h-sentuh cursor-pointer items-center gap-3 rounded-md border border-red-200 bg-red-50 p-3">
+      <label className="flex min-h-sentuh cursor-pointer items-center gap-3 rounded-md border border-accent-300 bg-accent-50 p-3">
         <input
           type="checkbox"
           className="h-6 w-6 shrink-0"
           checked={setuju}
           onChange={(e) => setSetuju(e.target.checked)}
         />
-        <span className="text-sm text-red-800">
+        <span className="text-sm text-slate-900">
           Saya mengerti seluruh riwayat transaksi <b>{dari || '…'}</b> s/d <b>{sampai || '…'}</b> ({labelStatus}) dihapus
           permanen.
         </span>

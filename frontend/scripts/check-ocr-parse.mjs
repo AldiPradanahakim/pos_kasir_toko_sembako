@@ -209,6 +209,58 @@ assert.deepEqual(
   [['GUDANG GARAM SURYA', 3, 'slop']],
 );
 
+// ---- Nota tulisan tangan: qty tanpa kata satuan ----
+// "2 KAPAL API" / "KAPAL API 2" / "2x ..." / "... x2" / "AQUA 600ML 2" / polos.
+assert.deepEqual(
+  nota(
+    [
+      'KAPAL API 2',
+      '2 KAPAL API',
+      '3 INDOMIE GORENG',
+      'INDOMIE 2',
+      '2x KAPAL API',
+      'KAPAL API x2',
+      'AQUA 600ML 2',
+      '2 (r) BENG BENG',
+      'GULA PASIR',
+    ].join('\n'),
+  ).map((b) => [b.nama, b.qty, b.satuan]),
+  [
+    ['KAPAL API', 2, null],
+    ['KAPAL API', 2, null],
+    ['INDOMIE GORENG', 3, null],
+    ['INDOMIE', 2, null],
+    ['KAPAL API', 2, null],
+    ['KAPAL API', 2, null],
+    ['AQUA ML', 2, null],
+    ['BENG BENG', 2, 'renceng'],
+    ['GULA PASIR', 1, null],
+  ],
+  'nota tulisan tangan: qty awalan/akhiran/x/polos',
+);
+
+// Ukuran yang menempel dan angka dalam kurung bukan qty.
+assert.deepEqual(
+  nota('AQUA 600ML\nINDOMIE GORENG (2)\nTEH GELAS 350ml').map((b) => [b.nama, b.qty]),
+  [
+    ['AQUA ML', 1],
+    ['INDOMIE GORENG', 1],
+    ['TEH GELAS ml', 1],
+  ],
+);
+// Angka besar di ujung (1..99 saja) dan harga tidak dianggap qty.
+assert.deepEqual(nota('ROKOK 120').map((b) => [b.nama, b.qty]), [['ROKOK', 1]]);
+// Mode supplier (tanpaHarga false) tidak berubah: tetap butuh harga.
+assert.equal(baris('KAPAL API 2').length, 0);
+
+// Salah baca OCR tulisan tangan masih dipetakan, tetapi tidak liar.
+const produkIndomie = [...produk, { id: 4, name: 'Indomie Goreng' }];
+assert.equal(tebakProduk('INDOMI GORENG', produkIndomie), 4, 'INDOMI → Indomie Goreng');
+assert.equal(tebakProduk('KOPI KAPAL AP1', produk), 3, 'KAPAL AP1 → Kopi Kapal Api');
+assert.equal(tebakProduk('KOPI KAPAL API', produk, [{ alias: 'KAPAL API', product_id: 3 }]), 3);
+assert.equal(tebakProduk('BATERAI ABC', produk), null, 'tetap konservatif');
+assert.equal(tebakProduk('SABUN XYX', produk), null, 'kata asing tidak dipaksa cocok');
+
 console.log(
   `OK — ${hasil.length} baris dari struk contoh, ${hasilUji.length} baris dari struk uji, ` +
     `${nota(daftarBelanja).length} baris dari daftar belanja; semua assert lulus.`,

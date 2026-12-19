@@ -3,15 +3,31 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import CariSelect from '../components/CariSelect';
-import { ActionBar, Alert, Button, Card, Input, InputUang, Kosong, Label, Select } from '../components/ui';
+import { ActionBar, Alert, Button, Card, Input, InputUang, Kosong, Label, Select, Textarea } from '../components/ui';
 import { db } from '../db';
 import { rupiah, parseUang } from '../lib/format';
 import { bacaTeks, labelProgres, type Progres } from '../lib/ocr';
 import { parseStruk, tebakProduk, type BarisStruk } from '../lib/ocrParse';
 import { bacaDaftarAlias } from '../lib/notaKasir';
-import { useOnline } from '../lib/useOnline';
 import { pullSync } from '../sync';
 import type { Product, ProductAlias, StockInBulkResult, StockRow } from '../types';
+
+const EKSTENSI_GAMBAR = /\.(jpe?g|png|webp|bmp|heic|heif|gif|avif)$/i;
+
+/**
+ * Sebagian WebView Android memberi MIME kosong untuk hasil kamera/galeri (content URI),
+ * jadi berkas tanpa MIME hanya ditolak bila ekstensinya jelas bukan gambar.
+ */
+function berkasGambar(f: File): boolean {
+  const tipe = (f.type || '').toLowerCase();
+  if (tipe) return tipe.startsWith('image/');
+  const nama = f.name || '';
+  if (!nama.includes('.')) return true;
+  return EKSTENSI_GAMBAR.test(nama);
+}
+
+const PESAN_BUKAN_GAMBAR =
+  'Berkas harus berupa gambar (foto atau tangkapan layar .jpg/.png/.webp/.heic). PDF, teks, atau dokumen lain tidak didukung.';
 
 type BarisScan = {
   kunci: number;
@@ -25,7 +41,6 @@ type BarisScan = {
 };
 
 export default function StokScan() {
-  const online = useOnline();
   const produk = useLiveQuery(() => db.products.toArray(), [], [] as Product[]);
 
   const [alias, setAlias] = useState<ProductAlias[]>([]);
@@ -37,6 +52,7 @@ export default function StokScan() {
   const [memproses, setMemproses] = useState(false);
   const [progres, setProgres] = useState<Progres | null>(null);
   const [teks, setTeks] = useState('');
+  const [teksManual, setTeksManual] = useState('');
   const [pernahBaca, setPernahBaca] = useState(false);
 
   const [baris, setBaris] = useState<BarisScan[]>([]);
@@ -45,7 +61,8 @@ export default function StokScan() {
   const [diterapkan, setDiterapkan] = useState<number | null>(null);
   const [stokBaru, setStokBaru] = useState<StockRow[]>([]);
 
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputKameraRef = useRef<HTMLInputElement>(null);
+  const inputGaleriRef = useRef<HTMLInputElement>(null);
   const kunciRef = useRef(0);
 
   const produkById = new Map(produk.map((p) => [p.id, p]));
@@ -72,7 +89,6 @@ export default function StokScan() {
 
   // Alias dipakai untuk menebak produk; endpoint-nya opsional (404 = belum ada).
   useEffect(() => {
-    if (!online) return;
     let batal = false;
     void api
       .get<unknown>('/product-aliases')
@@ -83,14 +99,14 @@ export default function StokScan() {
         if (batal) return;
         setCatatanAlias(
           e instanceof Error && /404/.test(e.message)
-            ? 'Daftar alias produk belum tersedia di server; tebakan produk memakai nama saja.'
+            ? 'Daftar alias produk belum tersedia; tebakan produk memakai nama saja.'
             : '',
         );
       });
     return () => {
       batal = true;
     };
-  }, [online]);
+  }, []);
 
   function keBaris(hasil: BarisStruk[]): BarisScan[] {
     return hasil.map((b) => {
@@ -110,8 +126,8 @@ export default function StokScan() {
 
   function pilihBerkas(f: File | null | undefined) {
     if (!f) return;
-    if (!f.type.startsWith('image/')) {
-      setError('Berkas harus berupa gambar (foto struk).');
+    if (!berkasGambar(f)) {
+      setError(PESAN_BUKAN_GAMBAR);
       return;
     }
     setError('');
@@ -147,6 +163,21 @@ export default function StokScan() {
     }
   }
 
+  function prosesTeks() {
+    const isi = teksManual.trim();
+    if (!isi) {
+      setError('Tulis atau tempel teks struk terlebih dahulu.');
+      return;
+    }
+    setError('');
+    setDiterapkan(null);
+    setStokBaru([]);
+    setTeks(isi);
+    setPernahBaca(true);
+    // Teks yang ditulis kasir cukup berisi nama + qty (harga boleh tidak ada).
+    setBaris(keBaris(parseStruk(isi, { tanpaHarga: true })));
+  }
+
   function ubah(kunci: number, patch: Partial<BarisScan>) {
     setBaris((lama) => lama.map((b) => (b.kunci === kunci ? { ...b, ...patch } : b)));
   }
@@ -174,7 +205,7 @@ export default function StokScan() {
     const kurang = baris.filter((b) => !b.productId || !b.unitId || parseUang(b.qty) <= 0);
     if (kurang.length) {
       setError(
-        `Baris ${kurang.map((b) => baris.indexOf(b) + 1).join(', ')} belum lengkap. Pilih produk, satuan, dan qty lebih dari 0 (atau hapus barisnya).`,
+        `Baris ${kurang.map((b) => baris.indexOf(b) + 1).join(', ')} belum lengkap. Pilih produk, satuan, dan qty lebih dari 0.`,
       );
       return;
     }
@@ -195,7 +226,7 @@ export default function StokScan() {
           qty: parseUang(b.qty),
         })),
         // Catatan per batch sengaja tidak dikirim: nilainya tidak pernah tampil di layar
-        // scan, jadi kolomnya dibuang dari form (pemilik: "gausah ada catatan").
+        // scan, jadi kolomnya dibuang dari form.
         note: null,
         aliases: [...peta].map(([a, product_id]) => ({ alias: a, product_id })),
       });
@@ -213,25 +244,31 @@ export default function StokScan() {
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-end justify-between gap-2">
         <div className="min-w-0">
-          <h1 className="text-lg font-semibold">Scan Struk</h1>
-          <p className="text-sm text-slate-600">Foto nota supplier, lalu periksa hasilnya sebelum masuk stok.</p>
+          <h1 className="text-lg font-semibold tracking-tight text-slate-900">Scan Struk</h1>
+          <p className="mt-0.5 text-xs text-slate-600">Foto nota supplier, periksa hasilnya, lalu terapkan ke stok.</p>
         </div>
         <Link
           to="/stok"
-          className="inline-flex min-h-sentuh shrink-0 items-center text-sm font-medium text-teal-700 underline"
+          className="inline-flex min-h-sentuh shrink-0 items-center rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
         >
-          ← Kembali ke Stok
+          ← Stok
         </Link>
       </div>
 
-      {!online && <Alert tone="info">Baca foto masih bisa, tetapi menerapkan ke stok butuh koneksi.</Alert>}
       {catatanAlias && <Alert tone="info">{catatanAlias}</Alert>}
 
-      <Card title="1. Ambil Foto Struk">
-        <div className="space-y-3">
+      <Card
+        title={
+          <span className="flex items-center gap-2">
+            <span className="h-3.5 w-[3px] rounded-full bg-teal-700" />
+            Ambil Foto Struk
+          </span>
+        }
+      >
+        <div className="space-y-2.5">
           <div
             onDragOver={(e) => {
               e.preventDefault();
@@ -243,17 +280,36 @@ export default function StokScan() {
               setMenyeret(false);
               pilihBerkas(e.dataTransfer.files?.[0]);
             }}
-            className={`rounded-lg border-2 border-dashed px-3 py-6 text-center ${
+            className={`rounded-lg border-2 border-dashed px-3 py-4 text-center ${
               menyeret ? 'border-teal-500 bg-teal-50' : 'border-slate-300 bg-slate-50'
             }`}
           >
-            <p className="text-sm text-slate-600">Jatuhkan foto struk di sini (komputer)</p>
-            <p className="mt-1 text-xs text-slate-500">atau</p>
-            <Button ukuran="lg" className="mt-3 w-full sm:w-auto" onClick={() => inputRef.current?.click()}>
-              Buka Kamera / Pilih Foto
-            </Button>
+            <p className="text-xs text-slate-600">Jatuhkan foto struk di sini, atau</p>
+            <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:justify-center">
+              <Button
+                ukuran="md"
+                className="w-full sm:w-auto"
+                onClick={() => {
+                  if (inputKameraRef.current) inputKameraRef.current.value = '';
+                  inputKameraRef.current?.click();
+                }}
+              >
+                Ambil Foto
+              </Button>
+              <Button
+                ukuran="md"
+                variant="secondary"
+                className="w-full sm:w-auto"
+                onClick={() => {
+                  if (inputGaleriRef.current) inputGaleriRef.current.value = '';
+                  inputGaleriRef.current?.click();
+                }}
+              >
+                Pilih dari Galeri
+              </Button>
+            </div>
             <input
-              ref={inputRef}
+              ref={inputKameraRef}
               type="file"
               accept="image/*"
               capture="environment"
@@ -264,41 +320,91 @@ export default function StokScan() {
                 e.target.value = '';
               }}
             />
+            <input
+              ref={inputGaleriRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => {
+                pilihBerkas(e.target.files?.[0]);
+                e.target.value = '';
+              }}
+            />
           </div>
 
           {pratinjau && (
-            <div className="space-y-2">
-              <img src={pratinjau} alt="Pratinjau struk" className="max-h-72 w-full rounded-md border border-slate-200 object-contain" />
-              <p className="truncate text-xs text-slate-500">{berkas?.name}</p>
+            <div className="space-y-1">
+              <img
+                src={pratinjau}
+                alt="Pratinjau struk"
+                className="max-h-60 w-full rounded-md border border-slate-200 object-contain"
+              />
+              <p className="truncate text-[11px] text-slate-500">{berkas?.name}</p>
             </div>
           )}
 
           {memproses && (
             <div className="space-y-1">
-              <p className="text-sm text-slate-600">{labelProgres(progres?.status ?? '')}…</p>
-              <div className="h-3 w-full overflow-hidden rounded-full bg-slate-200">
+              <div className="flex items-center justify-between text-[11px] text-slate-600">
+                <span>{labelProgres(progres?.status ?? '')}…</span>
+                <span className="tabular-nums">{Math.round((progres?.progress ?? 0) * 100)}%</span>
+              </div>
+              <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200">
                 <div
-                  className="h-full rounded-full bg-teal-600 transition-all"
+                  className="h-full rounded-full bg-teal-700 transition-all"
                   style={{ width: `${Math.round((progres?.progress ?? 0) * 100)}%` }}
                 />
               </div>
-              <p className="text-xs text-slate-500">{Math.round((progres?.progress ?? 0) * 100)}%</p>
             </div>
           )}
 
-          <Button ukuran="lg" className="w-full" onClick={() => void baca()} disabled={!berkas || memproses}>
+          <Button ukuran="md" className="w-full" onClick={() => void baca()} disabled={!berkas || memproses}>
             {memproses ? 'Membaca…' : 'Baca Teks dari Foto'}
           </Button>
         </div>
       </Card>
 
+      {!pernahBaca && error && <Alert>{error}</Alert>}
+
+      <Card
+        title={
+          <span className="flex items-center gap-2">
+            <span className="h-3.5 w-[3px] rounded-full bg-accent-500" />
+            Tulis / Tempel Teks Nota
+          </span>
+        }
+      >
+        <div className="space-y-2">
+          <p className="text-xs text-slate-600">
+            Kamera tidak bisa membaca tulisan tangan? Tulis atau tempel teks struk di sini, satu barang per
+            baris (harga boleh ikut di baris yang sama).
+          </p>
+          <Textarea
+            value={teksManual}
+            onChange={(e) => setTeksManual(e.target.value)}
+            placeholder={'2 KAPAL API\n1 INDOMIE GORENG\n3 (r) BENG BENG'}
+            aria-label="Teks struk manual"
+            rows={5}
+          />
+          <Button
+            ukuran="md"
+            variant="secondary"
+            className="w-full"
+            onClick={prosesTeks}
+            disabled={memproses}
+          >
+            Proses Teks
+          </Button>
+        </div>
+      </Card>
+
       {teks && (
-        <Card title="2. Teks Hasil Pembacaan">
+        <Card title="Teks Hasil Pembacaan" padat>
           <details>
-            <summary className="min-h-sentuh cursor-pointer py-2 text-sm font-medium text-teal-700">
-              Lihat teks mentah (untuk memeriksa hasil baca)
+            <summary className="min-h-sentuh cursor-pointer px-3 py-2 text-xs font-medium text-teal-700">
+              Lihat teks mentah
             </summary>
-            <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md bg-slate-50 p-3 text-xs text-slate-700">
+            <pre className="mx-3 mb-3 max-h-56 overflow-auto whitespace-pre-wrap break-words rounded border border-slate-200 bg-slate-50 p-2 text-[11px] leading-4 text-slate-700">
               {teks}
             </pre>
           </details>
@@ -307,17 +413,27 @@ export default function StokScan() {
 
       {pernahBaca && (
         <Card
-          title={`3. Periksa Baris (${baris.length})`}
+          title={
+            <span className="flex items-center gap-2">
+              <span className="h-3.5 w-[3px] rounded-full bg-accent-500" />
+              Periksa Baris
+              <span className="rounded-full border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-slate-600">
+                {baris.length}
+              </span>
+            </span>
+          }
           actions={
-            <Button variant="secondary" onClick={tambahBaris}>
-              + Tambah baris manual
+            <Button variant="secondary" ukuran="sm" onClick={tambahBaris}>
+              + Baris manual
             </Button>
           }
         >
-          <div className="space-y-3">
+          <div className="space-y-2">
             {!baris.length && !diterapkan && (
               <Alert tone="info">
-                Tidak ada baris yang bisa dibaca dari foto ini. Tambahkan baris manual lewat tombol di atas.
+                Tidak ada baris yang terbaca. Foto mungkin terlalu gelap, blur, atau tulisan sulit dibaca —
+                coba lebih dekat dan terang, tulis/tempel teks di bagian “Tulis / Tempel Teks Nota”, atau
+                tambahkan baris manual lewat tombol di atas.
               </Alert>
             )}
 
@@ -326,11 +442,16 @@ export default function StokScan() {
               const qty = parseUang(b.qty);
               const harga = parseUang(b.harga);
               return (
-                <div key={b.kunci} className="min-w-0 rounded-lg border border-slate-200 p-3">
+                <div
+                  key={b.kunci}
+                  className={`min-w-0 rounded-md border border-slate-200 border-l-[3px] p-2.5 ${
+                    b.productId ? 'border-l-teal-700/70' : 'border-l-accent-500'
+                  }`}
+                >
                   <div className="mb-2 flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <p className="text-xs text-slate-500">Baris {i + 1}</p>
-                      <p className="break-words text-sm font-semibold text-slate-700">
+                      <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Baris {i + 1}</p>
+                      <p className="break-words text-sm font-semibold text-slate-800">
                         {b.nama || b.mentah || 'Baris manual'}
                       </p>
                     </div>
@@ -338,18 +459,16 @@ export default function StokScan() {
                       type="button"
                       aria-label={`Hapus baris ${i + 1}`}
                       onClick={() => setBaris((lama) => lama.filter((x) => x.kunci !== b.kunci))}
-                      className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-lg text-red-700 hover:bg-red-50"
+                      className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-red-200 bg-white text-base text-red-700 transition-colors hover:border-red-300 hover:bg-red-50 active:bg-red-100"
                     >
                       ✕
                     </button>
                   </div>
 
                   {!b.productId && (
-                    <div className="mb-2">
-                      <Alert tone="info">
-                        Produk belum dikenali dari foto, pilih produk yang benar untuk baris ini.
-                      </Alert>
-                    </div>
+                    <p className="mb-2 rounded border border-accent-300 bg-accent-50 px-2 py-1.5 text-[11px] font-medium text-slate-900">
+                      Produk belum dikenali — pilih produk yang benar.
+                    </p>
                   )}
 
                   <div className="space-y-2">
@@ -365,33 +484,44 @@ export default function StokScan() {
                       />
                     </div>
 
-                    <div>
-                      <Label>Satuan</Label>
-                      <Select value={b.unitId} onChange={(e) => ubah(b.kunci, { unitId: e.target.value })} disabled={!p}>
-                        <option value="">Pilih satuan…</option>
-                        {(p?.units ?? []).map((u) => (
-                          <option key={u.unit_id} value={u.unit_id}>
-                            {u.unit_name} (isi {u.isi})
-                          </option>
-                        ))}
-                      </Select>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="min-w-0">
+                        <Label>Satuan</Label>
+                        <Select value={b.unitId} onChange={(e) => ubah(b.kunci, { unitId: e.target.value })} disabled={!p}>
+                          <option value="">Pilih satuan…</option>
+                          {(p?.units ?? []).map((u) => (
+                            <option key={u.unit_id} value={u.unit_id}>
+                              {u.unit_name} (isi {u.isi})
+                            </option>
+                          ))}
+                        </Select>
+                      </div>
+                      <div className="min-w-0">
+                        <Label>Harga satuan</Label>
+                        <InputUang
+                          placeholder="0"
+                          nilai={b.harga}
+                          onNilai={(harga) => ubah(b.kunci, { harga })}
+                          className="text-right tabular-nums"
+                        />
+                      </div>
                     </div>
 
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <div className="flex flex-wrap items-end justify-between gap-2">
                       <div>
                         <Label>Qty</Label>
-                        <div className="flex items-stretch gap-2">
+                        <div className="flex items-stretch gap-1.5">
                           <Button
                             variant="secondary"
                             aria-label="Kurangi qty"
                             onClick={() => geserQty(b, -1)}
-                            className="w-12 shrink-0 text-lg"
+                            className="w-11 shrink-0 px-0 text-lg"
                           >
                             −
                           </Button>
                           <Input
                             inputMode="numeric"
-                            className="text-center"
+                            className="!w-16 text-center font-semibold tabular-nums"
                             value={b.qty}
                             onChange={(e) => ubah(b.kunci, { qty: e.target.value })}
                           />
@@ -399,25 +529,16 @@ export default function StokScan() {
                             variant="secondary"
                             aria-label="Tambah qty"
                             onClick={() => geserQty(b, 1)}
-                            className="w-12 shrink-0 text-lg"
+                            className="w-11 shrink-0 px-0 text-lg"
                           >
                             +
                           </Button>
                         </div>
                       </div>
-                      <div>
-                        <Label>Harga satuan</Label>
-                        <InputUang
-                          placeholder="0"
-                          nilai={b.harga}
-                          onNilai={(harga) => ubah(b.kunci, { harga })}
-                        />
-                      </div>
+                      <p className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-600">
+                        Subtotal <b className="tabular-nums text-slate-800">{rupiah(qty * harga)}</b>
+                      </p>
                     </div>
-
-                    <p className="rounded-md bg-slate-50 px-3 py-2 text-sm text-slate-700">
-                      Subtotal: <b>{rupiah(qty * harga)}</b>
-                    </p>
                   </div>
                 </div>
               );
@@ -429,7 +550,7 @@ export default function StokScan() {
               <Alert tone="sukses">
                 Berhasil: {diterapkan} baris stok ditambahkan.
                 {stokBaru.length > 0 && (
-                  <ul className="mt-1 list-disc pl-5">
+                  <ul className="mt-1 list-disc pl-5 text-xs">
                     {stokBaru.map((s) => (
                       <li key={s.product_id}>
                         {s.name}: <b>{s.display}</b>
@@ -443,12 +564,14 @@ export default function StokScan() {
         </Card>
       )}
 
-      {!pernahBaca && <Kosong>Ambil foto struk untuk mulai.</Kosong>}
+      {!pernahBaca && (
+        <Kosong>Ambil foto struk atau tulis/tempel teks struk untuk mulai.</Kosong>
+      )}
 
       {baris.length > 0 && (
         <ActionBar>
-          <Button ukuran="lg" className="w-full" onClick={() => void terapkan()} disabled={!online || mengirim}>
-            {mengirim ? 'Menerapkan…' : 'Terapkan ke Stok'}
+          <Button ukuran="lg" className="w-full" onClick={() => void terapkan()} disabled={mengirim}>
+            {mengirim ? 'Menerapkan…' : `Terapkan ke Stok (${baris.length})`}
           </Button>
         </ActionBar>
       )}

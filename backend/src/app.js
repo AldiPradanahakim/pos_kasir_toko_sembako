@@ -18,6 +18,7 @@ import debtsRouter from './routes/debts.js';
 import shiftsRouter from './routes/shifts.js';
 import settingsRouter from './routes/settings.js';
 import auditRouter from './routes/audit.js';
+import scanNotaRouter from './routes/scanNota.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -111,6 +112,10 @@ export function createApp() {
    * Tanpa autentikasi dan tanpa database: tujuannya hanya "proses ini hidup dan menjawab".
    */
   app.get('/api/health', (_req, res) => res.json({ ok: true }));
+
+  // Scan Nota AI memakai sesi login lokal perangkat (token tidak terdaftar di database
+  // server), jadi rutenya publik dengan rate limit per IP di dalam router-nya.
+  app.use('/api', scanNotaRouter);
 
   app.use('/api', authRouter);
   app.use('/api', authenticate);

@@ -111,11 +111,11 @@ function bacaBaris(baris: string, opsi: OpsiParseStruk): BarisStruk | null {
     if (nilai !== null && nilai > 0) angka.push({ nilai, pemisah: /[.,]/.test(mentah) });
   }
 
-  /** Baris tanpa harga: qty hanya dipercaya bila menempel pada kata satuan. */
+  /** Baris tanpa harga: qty dari kata satuan, atau angka bebas gaya nota tulisan tangan. */
   const tanpaAngkaHarga = (): BarisStruk => ({
     nama,
     satuan,
-    qty: kata ? qtyDekatSatuan(baris, kata) : 1,
+    qty: kata ? qtyDekatSatuan(baris, kata) : (qtyAngkaBebas(baris) ?? 1),
     harga: 0,
     subtotal: 0,
     mentah: baris,
@@ -154,7 +154,7 @@ function bacaBaris(baris: string, opsi: OpsiParseStruk): BarisStruk | null {
   // Nota belanja: qty yang sahih adalah angka yang menempel ke kata satuan ("2 dus"),
   // bukan hasil tafsir harga. Tanpa ini "2 dus MIE 128.000" bisa terbaca qty 2 dari
   // harga, atau qty 1 kalau angkanya kebetulan tidak berbentuk harga.
-  if (tanpaHarga && kata) qty = qtyDekatSatuan(baris, kata);
+  if (tanpaHarga) qty = kata ? qtyDekatSatuan(baris, kata) : (qtyAngkaBebas(baris) ?? qty);
 
   return { nama, satuan, qty, harga, subtotal: qty * harga, mentah: baris };
 }
@@ -236,13 +236,58 @@ function qtyDekatSatuan(baris: string, kata: string): number {
   for (const m of kiri.matchAll(/\d+/g)) {
     const n = Number(m[0]);
     // Angka yang menempel pada huruf bukan qty: itu ukuran ("350ML", "1L") atau
-    // kotoran OCR di dalam kurung ("(4d)" terbaca dari "(d)").
+    // kotoran OCR di dalam kurung ("(4d)" terbaca dari "(d)"). Pengecualian: "2x ...".
     const sesudah = kiri[m.index + m[0].length] ?? ' ';
-    if (/\p{L}/u.test(sesudah)) continue;
+    const sesudahX = kiri[m.index + m[0].length + 1] ?? ' ';
+    if (/\p{L}/u.test(sesudah) && !(/^[x×]$/i.test(sesudah) && !/[\p{L}\d]/u.test(sesudahX))) continue;
     // Ambil angka TERDEKAT sebelum satuan; angka lain di kiri biasanya ukuran/merk.
     if (n >= 1 && n <= 999) qty = n;
   }
   return qty;
+}
+
+/**
+ * Qty untuk nota daftar belanja tulisan tangan yang tidak menulis kata satuan:
+ * - awalan angka: "2 KAPAL API", "2x KAPAL API", "2 x KAPAL API" (1..999);
+ * - akhiran x: "KAPAL API x2", "KAPAL API 2x" (1..99);
+ * - akhiran angka: "KAPAL API 2", "AQUA 600ML 2" (1..99).
+ *
+ * Ukuran yang menempel ("600ML", "1KG", "350ml"), harga ("128.000"), dan isi
+ * tanda kurung ("(4d)") tidak dianggap qty. `null` = tidak ada angka qty.
+ */
+function qtyAngkaBebas(baris: string): number | null {
+  // Isi kurung dibuang: tempat satuan/inisial ditulis, bukan qty.
+  const bersih = baris.replace(/\([^)]*\)?/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!bersih) return null;
+
+  // 1. Awalan: "2 KAPAL API", "2x KAPAL API", "2 x KAPAL API".
+  const awalanX = bersih.match(/^(\d{1,3})\s*[x×]\s*(?=\S)/i);
+  if (awalanX) {
+    const n = Number(awalanX[1]);
+    if (n >= 1 && n <= 999) return n;
+  }
+  const awalan = bersih.match(/^(\d{1,3})\s+(?=\S)/);
+  if (awalan) {
+    const n = Number(awalan[1]);
+    // "2 40.000" bukan qty (itu harga); angka yang diikuti pemisah ribuan dilewati.
+    if (!/^[.,]/.test(bersih.slice(awalan[0].length - 1)) && n >= 1 && n <= 999) return n;
+  }
+
+  // 2. Akhiran x: "KAPAL API x2", "KAPAL API 2x", "KAPAL API x 2".
+  const akhiranX =
+    bersih.match(/(?:^|\s)(\d{1,2})\s*[x×]\s*$/i) ?? bersih.match(/(?:^|\s)[x×]\s*(\d{1,2})\s*$/i);
+  if (akhiranX) {
+    const n = Number(akhiranX[1]);
+    if (n >= 1 && n <= 99) return n;
+  }
+
+  // 3. Akhiran angka berdiri sendiri: "KAPAL API 2", "AQUA 600ML 2".
+  const akhiran = bersih.match(/(?:^|\s)(\d{1,2})\s*$/);
+  if (akhiran) {
+    const n = Number(akhiran[1]);
+    if (n >= 1 && n <= 99) return n;
+  }
+  return null;
 }
 
 /** Ubah teks mentah OCR jadi baris belanja. Baris yang tak masuk akal dibuang. */
@@ -259,12 +304,20 @@ export function parseStruk(text: string, opsi: OpsiParseStruk = {}): BarisStruk[
   return hasil;
 }
 
+/** Huruf yang sering tertukar dengan angka pada hasil OCR tulisan tangan. */
+const LEET: Record<string, string> = { '0': 'o', '1': 'i', '3': 'e', '4': 'a', '5': 's', '6': 'g', '7': 't', '8': 'b' };
+
 function normal(s: string): string {
   return s
     .toLowerCase()
     .normalize('NFKD')
-    .replace(/\d+/g, ' ')
     .replace(/[^\p{L}\p{N}\s]+/gu, ' ')
+    .replace(/\S+/gu, (token) =>
+      /\p{L}/u.test(token) && /\d/.test(token)
+        ? token.replace(/[01345678]/g, (c) => LEET[c] ?? c)
+        : token,
+    )
+    .replace(/\d+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -289,13 +342,54 @@ function dice(a: string, b: string): number {
   return (2 * sama) / (a.length + b.length - 2);
 }
 
-/** Skor 0..1: Dice bigram, dinaikkan bila salah satu memuat yang lain atau banyak kata sama. */
+function jarakLevenshtein(a: string, b: string): number {
+  if (a === b) return 0;
+  if (!a.length) return b.length;
+  if (!b.length) return a.length;
+  let sebelumnya = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const kini = [i];
+    for (let j = 1; j <= b.length; j++) {
+      const biaya = a[i - 1] === b[j - 1] ? 0 : 1;
+      kini[j] = Math.min(sebelumnya[j] + 1, kini[j - 1] + 1, sebelumnya[j - 1] + biaya);
+    }
+    sebelumnya = kini;
+  }
+  return sebelumnya[b.length];
+}
+
+/** Kecocokan per kata: kata persis, kata memuat, atau Levenshtein (untuk salah baca OCR). */
+function skorToken(q: string, p: string): number {
+  const kq = q.split(' ');
+  const kp = p.split(' ');
+  let total = 0;
+  for (const t of kq) {
+    let terbaik = 0;
+    for (const u of kp) {
+      if (t === u) {
+        terbaik = 1;
+        break;
+      }
+      const pendek = Math.min(t.length, u.length);
+      if (pendek >= 4 && (t.includes(u) || u.includes(t))) terbaik = Math.max(terbaik, 0.9);
+      else if (pendek >= 4) {
+        const mirip = 1 - jarakLevenshtein(t, u) / Math.max(t.length, u.length);
+        terbaik = Math.max(terbaik, mirip);
+      }
+    }
+    // Kata yang tidak cukup mirip tidak dihitung; ambang per kata menjaga dari tebakan liar.
+    if (terbaik >= 0.7) total += terbaik;
+  }
+  return total / kq.length;
+}
+
+/** Skor 0..1: Dice bigram, kata sama, dan kecocokan per kata (termasuk salah baca OCR). */
 function skorKemiripan(a: string, b: string): number {
   if (a.includes(b) || b.includes(a)) return Math.max(dice(a, b), 0.75);
   const ka = new Set(a.split(' '));
   const kb = b.split(' ');
   const sama = kb.filter((t) => ka.has(t)).length;
-  return Math.max(dice(a, b), sama / Math.max(ka.size, kb.length));
+  return Math.max(dice(a, b), sama / Math.max(ka.size, kb.length), skorToken(a, b));
 }
 
 const AMBANG = 0.55;

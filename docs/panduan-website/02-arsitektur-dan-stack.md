@@ -118,7 +118,7 @@ Vite gagal terang-terangan daripada diam-diam pindah port dan menampilkan aplika
 Konfigurasi di `vite.config.ts`:
 
 - `registerType: 'autoUpdate'`, manifest `Toko Hakim POS`, tampilan `standalone`,
-  ikon 192/512, warna tema teal `#0f766e`.
+  ikon 192/512, warna tema hijau primary `#17603F`.
 - Precache: `js, css, html, svg, png, ico, woff, woff2`.
 - **Aset OCR tidak di-precache** (`globIgnores: ['ocr/**']`): worker + dua varian wasm +
   data bahasa ±9 MB, diunduh hanya saat Scan Nota pertama dipakai.

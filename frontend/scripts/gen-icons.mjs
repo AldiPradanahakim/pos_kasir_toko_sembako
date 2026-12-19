@@ -1,21 +1,24 @@
-// Menghasilkan ikon PWA (192 & 512) sekali jalan: node scripts/gen-icons.mjs
-import { mkdir } from 'node:fs/promises';
+// Menghasilkan ikon PWA (192 & 512) dari logo resmi: node scripts/gen-icons.mjs
+import { mkdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import sharp from 'sharp';
 
-const outDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'public', 'icons');
+const akar = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
+const outDir = join(akar, 'icons');
+const sumber = await readFile(join(akar, 'logo-toko-hakim.svg'), 'utf8');
+const isiLogo = sumber
+  .replace(/<metadata>[\s\S]*?<\/metadata>/g, '')
+  .replace(/^[\s\S]*?<svg[^>]*>/, '')
+  .replace(/<\/svg>[\s\S]*$/, '');
 
-// "TH" putih di atas latar teal. Sisakan ~12% padding agar aman untuk maskable.
+// Latar penuh #17603F + logo resmi ~80% agar aman untuk maskable.
 const svg = (size) => {
-  const pad = Math.round(size * 0.12);
+  const pad = Math.round(size * 0.1);
   const inner = size - pad * 2;
-  const fontSize = Math.round(inner * 0.5);
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
-  <rect width="${size}" height="${size}" fill="#0f766e"/>
-  <rect x="${pad}" y="${pad}" width="${inner}" height="${inner}" rx="${Math.round(inner * 0.18)}" fill="#115e59"/>
-  <text x="50%" y="50%" fill="#ffffff" font-family="Arial, Helvetica, sans-serif" font-size="${fontSize}"
-        font-weight="bold" text-anchor="middle" dominant-baseline="central">TH</text>
+  <rect width="${size}" height="${size}" fill="#17603F"/>
+  <g transform="translate(${pad} ${pad}) scale(${inner / 200})">${isiLogo}</g>
 </svg>`;
 };
 

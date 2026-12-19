@@ -3,7 +3,6 @@ import type { Table } from 'dexie';
 import { useMemo, useState } from 'react';
 import { api } from '../api';
 import { Alert, Button, Card, Input, Kosong, Label, Modal } from '../components/ui';
-import { useOnline } from '../lib/useOnline';
 import { pullSync } from '../sync';
 
 interface Baris {
@@ -30,7 +29,6 @@ export default function MasterSederhana({
   /** Satuan: tampilkan kolom inisial (singkatan untuk membaca nota). */
   denganInisial?: boolean;
 }) {
-  const online = useOnline();
   const [buka, setBuka] = useState(false);
   const [edit, setEdit] = useState<Baris | null>(null);
   const [name, setName] = useState('');
@@ -75,7 +73,7 @@ export default function MasterSederhana({
       return;
     }
     setSimpanLoading(true);
-    // `inisial` hanya dikirim untuk satuan; kategori tidak punya kolom itu di server.
+    // `inisial` hanya dikirim untuk satuan; kategori tidak punya kolom itu di aplikasi.
     const isi = denganInisial
       ? { name: name.trim(), inisial: inisial.trim() || null, is_active: aktif }
       : { name: name.trim(), is_active: aktif };
@@ -103,56 +101,75 @@ export default function MasterSederhana({
   }
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="min-w-0 text-lg font-semibold">{judul}</h1>
-        <Button onClick={bukaTambah} disabled={!online} title={online ? '' : 'Perlu koneksi internet'}>
-          + Tambah
-        </Button>
+    <div className="mx-auto max-w-3xl space-y-3">
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <div className="min-w-0">
+          <h1 className="text-lg font-semibold tracking-tight text-slate-900">{judul}</h1>
+          <p className="mt-0.5 text-xs text-slate-600">
+            {daftar.length} {judul.toLowerCase()} terdaftar
+          </p>
+        </div>
+        <Button onClick={bukaTambah}>+ Tambah</Button>
       </div>
 
-      {!online && <Alert tone="info">Perubahan data master memerlukan koneksi internet.</Alert>}
       {error && <Alert>{error}</Alert>}
 
-      <Card>
-        {cari && (
-          <div className="mb-3">
-            <Input
-              type="search"
-              value={kata}
-              onChange={(e) => setKata(e.target.value)}
-              placeholder={cari}
-              aria-label={cari}
-            />
-          </div>
-        )}
-        {/* Di HP daftar dibaca sebagai kartu; tabel lebar hanya tampil dari md ke atas
-            supaya kolomnya tidak melebarkan halaman. */}
-        <ul className="space-y-2 md:hidden">
+      <Card
+        padat
+        title={`Daftar ${judul}`}
+        actions={
+          cari ? (
+            <div className="w-40 sm:w-56">
+              <Input
+                type="search"
+                value={kata}
+                onChange={(e) => setKata(e.target.value)}
+                placeholder={cari}
+                aria-label={cari}
+                className="py-1.5 text-xs"
+              />
+            </div>
+          ) : undefined
+        }
+      >
+        {/* Di HP daftar dibaca sebagai kartu; tabel lebar hanya tampil dari md ke atas. */}
+        <ul className="divide-y divide-slate-100 md:hidden">
           {daftar.map((row) => (
-            <li key={row.id} className="min-w-0 rounded-md border border-slate-200 p-3">
+            <li
+              key={row.id}
+              className={`min-w-0 border-l-[3px] px-3 py-2.5 ${
+                row.is_active ? 'border-l-teal-700/70' : 'border-l-slate-300'
+              }`}
+            >
               <div className="flex items-start justify-between gap-2">
-                <span className="min-w-0 break-words font-medium">
+                <span className="min-w-0 break-words text-sm font-medium text-slate-800">
                   {row.name}
                   {denganInisial && row.inisial && (
-                    <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-xs font-semibold text-slate-700">
-                      ({row.inisial})
+                    <span className="ml-1.5 rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-700">
+                      {row.inisial}
                     </span>
                   )}
                 </span>
                 <span
-                  className={`shrink-0 rounded-full px-2 py-0.5 text-xs ${
-                    row.is_active ? 'bg-teal-50 text-teal-700' : 'bg-slate-100 text-slate-600'
+                  className={`shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] font-medium ${
+                    row.is_active
+                      ? 'border-teal-200 bg-teal-50 text-teal-800'
+                      : 'border-slate-200 bg-slate-100 text-slate-600'
                   }`}
                 >
                   {row.is_active ? 'Aktif' : 'Nonaktif'}
                 </span>
               </div>
-              <div className="mt-2 flex justify-end gap-2">
-                <Button variant="ghost" onClick={() => bukaEdit(row)}>
+              <div className="mt-1 flex justify-end gap-1">
+                <Button variant="ghost" ukuran="sm" onClick={() => bukaEdit(row)}>
                   Ubah
                 </Button>
-                <Button variant="ghost" className="text-red-700" onClick={() => hapus(row)}>
+                <Button
+                  variant="ghost"
+                  ukuran="sm"
+                  className="!text-red-600 hover:!bg-red-50 hover:!text-red-700"
+                  onClick={() => hapus(row)}
+                >
                   Hapus
                 </Button>
               </div>
@@ -163,34 +180,43 @@ export default function MasterSederhana({
         <div className="tabel-scroll hidden md:block">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-slate-100 text-left text-xs uppercase text-slate-500">
-                <th className="py-2">Nama</th>
-                {denganInisial && <th className="py-2">Inisial</th>}
-                <th className="py-2">Status</th>
-                <th className="py-2 text-right">Aksi</th>
+              <tr className="border-b border-slate-200 text-left text-[11px] uppercase tracking-wide text-slate-500">
+                <th className="px-3 py-2 font-semibold">Nama</th>
+                {denganInisial && <th className="px-3 py-2 font-semibold">Inisial</th>}
+                <th className="px-3 py-2 font-semibold">Status</th>
+                <th className="px-3 py-2 text-right font-semibold">Aksi</th>
               </tr>
             </thead>
             <tbody>
               {daftar.map((row) => (
-                <tr key={row.id} className="border-b border-slate-50">
-                  <td className="min-w-0 break-words py-2">{row.name}</td>
+                <tr key={row.id} className="border-b border-slate-100 last:border-0 hover:bg-slate-50/60">
+                  <td className="min-w-0 break-words px-3 py-2 font-medium text-slate-800">{row.name}</td>
                   {denganInisial && (
-                    <td className="py-2 font-mono text-slate-700">{row.inisial ?? <span className="text-slate-500">—</span>}</td>
+                    <td className="px-3 py-2 font-mono text-xs text-slate-700">
+                      {row.inisial ?? <span className="text-slate-400">—</span>}
+                    </td>
                   )}
-                  <td className="py-2">
+                  <td className="px-3 py-2">
                     <span
-                      className={`rounded-full px-2 py-0.5 text-xs ${
-                        row.is_active ? 'bg-teal-50 text-teal-700' : 'bg-slate-100 text-slate-600'
+                      className={`rounded-full border px-1.5 py-0.5 text-[10px] font-medium ${
+                        row.is_active
+                          ? 'border-teal-200 bg-teal-50 text-teal-800'
+                          : 'border-slate-200 bg-slate-100 text-slate-600'
                       }`}
                     >
                       {row.is_active ? 'Aktif' : 'Nonaktif'}
                     </span>
                   </td>
-                  <td className="whitespace-nowrap py-2 text-right">
-                    <Button variant="ghost" onClick={() => bukaEdit(row)}>
+                  <td className="whitespace-nowrap px-3 py-2 text-right">
+                    <Button variant="ghost" ukuran="sm" onClick={() => bukaEdit(row)}>
                       Ubah
                     </Button>
-                    <Button variant="ghost" className="text-red-700" onClick={() => hapus(row)}>
+                    <Button
+                      variant="ghost"
+                      ukuran="sm"
+                      className="!text-red-600 hover:!bg-red-50 hover:!text-red-700"
+                      onClick={() => hapus(row)}
+                    >
                       Hapus
                     </Button>
                   </td>
@@ -200,9 +226,9 @@ export default function MasterSederhana({
           </table>
         </div>
         {rows === undefined && <Kosong>Memuat data…</Kosong>}
-        {rows?.length === 0 && <Kosong>Belum ada data. Jalankan sinkronisasi bila baru memasang aplikasi.</Kosong>}
+        {rows?.length === 0 && <Kosong>Belum ada data.</Kosong>}
         {!!rows?.length && !daftar.length && (
-          <Kosong>Tidak ada {judul.toLowerCase()} yang cocok dengan pencarian "{kata.trim()}".</Kosong>
+          <Kosong>Tidak ada {judul.toLowerCase()} yang cocok dengan "{kata.trim()}".</Kosong>
         )}
       </Card>
 
@@ -222,17 +248,14 @@ export default function MasterSederhana({
                 placeholder="mis. r = renceng, p = pack"
                 className="font-mono"
               />
-              <p className="mt-1 text-xs text-slate-600">
-                Satu–empat huruf, harus berbeda antar satuan. Kasir/pelanggan boleh menulis “2 (r) Beng Beng” atau
-                “3 P Indomie” di nota.
-              </p>
+              <p className="mt-1 text-[11px] text-slate-500">1–4 huruf, harus berbeda antar satuan.</p>
             </div>
           )}
-          {/* Baris checkbox dibuat setinggi 44px supaya mudah dipencet di HP. */}
+          {/* Baris checkbox setinggi 44px supaya mudah dipencet di HP. */}
           <label className="flex min-h-sentuh cursor-pointer items-center gap-3 text-sm">
             <input
               type="checkbox"
-              className="h-5 w-5 shrink-0"
+              className="h-5 w-5 shrink-0 accent-teal-700"
               checked={aktif}
               onChange={(e) => setAktif(e.target.checked)}
             />

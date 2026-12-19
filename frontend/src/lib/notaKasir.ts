@@ -89,6 +89,18 @@ export function susunBarisNota(
       : b.satuan && !cocok
         ? `Satuan "${b.satuan}" tidak ada di produk ini (${p.units.map((u) => u.unit_name).join(', ')}).`
         : null;
+    let qty = Number.isInteger(b.qty) && b.qty > 0 ? b.qty : 1;
+    // Angka di ujung nota bisa bagian nama produk ("Dji Sam Soe 12"), bukan qty.
+    // Bila nama produk cocok memuat angka itu dan catatan memuat nama lengkapnya
+    // tanpa angka qty lain, qty kembali 1.
+    if (p && qty > 1) {
+      const mentah = b.mentah.toLowerCase().replace(/\s+/g, ' ').trim();
+      const namaProduk = p.name.toLowerCase().replace(/\s+/g, ' ').trim();
+      const angkaNama: string[] = namaProduk.match(/\d+/g) ?? [];
+      if (angkaNama.includes(String(qty)) && mentah.includes(namaProduk) && !/\d/.test(mentah.replace(namaProduk, ' '))) {
+        qty = 1;
+      }
+    }
     return {
       kunci: ++kunci,
       nama: b.nama,
@@ -96,7 +108,7 @@ export function susunBarisNota(
       satuanNota: b.satuan ?? null,
       productId: p?.id ?? null,
       unitId: unit?.unit_id ?? null,
-      qty: Number.isInteger(b.qty) && b.qty > 0 ? b.qty : 1,
+      qty,
       pilih: p !== undefined,
       catatan,
     };

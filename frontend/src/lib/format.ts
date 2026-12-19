@@ -33,18 +33,41 @@ export const formatTanggal = (iso: string | null | undefined): string => {
   return d.toLocaleDateString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric' });
 };
 
-/** Tampilan stok enak dibaca, mis. "3 dus 12 pcs". Samai gaya server: pakai satuan terbesar yang muat. */
-export const displayStok = (stokBase: number, units: { unit_name: string; isi: number }[]): string => {
+/**
+ * Tampilan stok enak dibaca, mis. "3 dus 12 pcs" atau "4 dus 1 renceng".
+ * Pakai satuan terbesar yang muat; sisa ditampilkan dalam satuan terkecil.
+ * Produk yang tidak punya satuan isi 1 (mis. hanya renceng & dus) memakai satuan
+ * terkecilnya sebagai satuan sisa, bukan kata "base".
+ */
+export const displayStok = (
+  stokBase: number,
+  units: { unit_name: string; isi: number }[],
+  baseUnitName?: string,
+): string => {
   const neg = stokBase < 0 ? '-' : '';
   const abs = Math.abs(Math.round(stokBase));
   const valid = units.filter((u) => u.isi > 0);
-  if (!valid.length) return `${neg}${abs}`;
-  const baseName = valid.find((u) => u.isi === 1)?.unit_name ?? 'base';
-  const big = [...valid].filter((u) => u.isi > 1 && u.isi <= abs).sort((a, b) => b.isi - a.isi)[0];
-  if (!big) return `${neg}${abs} ${baseName}`;
+  if (!valid.length) return `${neg}${abs} ${baseUnitName ?? ''}`.trim();
+  const terkecil = [...valid].sort((a, b) => a.isi - b.isi)[0];
+  const base = valid.find((u) => u.isi === 1) ?? terkecil;
+  const baseName = base.unit_name;
+  const baseIsi = base.isi;
+  const pecahan = (sisa: number) =>
+    sisa % baseIsi === 0 ? `${sisa / baseIsi} ${baseName}` : `${sisa} ${baseUnitName ?? baseName}`;
+  const big = valid.filter((u) => u.isi > base.isi && u.isi <= abs).sort((a, b) => b.isi - a.isi)[0];
+  if (!big) {
+    if (base.isi > 1 && abs >= base.isi) {
+      const whole = Math.floor(abs / base.isi);
+      const rest = abs % base.isi;
+      return rest ? `${neg}${whole} ${base.unit_name} ${rest} ${baseName}` : `${neg}${whole} ${base.unit_name}`;
+    }
+    return `${neg}${abs} ${baseName}`;
+  }
   const whole = Math.floor(abs / big.isi);
   const rest = abs % big.isi;
-  return rest ? `${neg}${whole} ${big.unit_name} ${rest} ${baseName}` : `${neg}${whole} ${big.unit_name}`;
+  if (!rest) return `${neg}${whole} ${big.unit_name}`;
+  const restTeks = pecahan(rest);
+  return `${neg}${whole} ${big.unit_name} ${restTeks}`;
 };
 
 export const labelMetode = (m: string): string => ({ tunai: 'Tunai' })[m] ?? m;

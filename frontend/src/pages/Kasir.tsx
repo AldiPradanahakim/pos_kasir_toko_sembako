@@ -1,14 +1,11 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { api } from '../api';
-import Kalkulator from '../components/Kalkulator';
 import LaporanTutupKas from '../components/LaporanTutupKas';
 import ScanNotaKasir from '../components/ScanNotaKasir';
 import { ActionBar, Alert, Button, Card, Input, InputUang, Kosong, Label, Modal } from '../components/ui';
 import { db } from '../db';
 import { rupiah, parseUang } from '../lib/format';
-import { useOnline } from '../lib/useOnline';
 import { useShift } from '../lib/shift';
 import { useAuth, useUi } from '../store';
 import { hitungStok, simpanPenjualan, type KeranjangItem } from '../sync';
@@ -28,14 +25,14 @@ export default function Kasir() {
   const navigate = useNavigate();
   const user = useAuth((s) => s.user);
   const setMenuTersembunyi = useUi((s) => s.setMenuTersembunyi);
-  const online = useOnline();
+  const perintahKas = useUi((s) => s.perintahKas);
+  const mintaKas = useUi((s) => s.mintaKas);
 
   const products = useLiveQuery(
     () => db.products.filter((p) => p.is_active !== false).toArray(),
     [],
     [] as Product[],
   );
-  const pending = useLiveQuery(() => db.pendingSales.where('status').equals('pending').count(), [], 0);
   const stok = useLiveQuery(() => db.cachedStock.toArray(), [], [] as StockRow[]);
   const stokProduk = useMemo(() => new Map(stok.map((s) => [s.product_id, s])), [stok]);
   const produkById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
@@ -44,7 +41,8 @@ export default function Kasir() {
   const [keranjang, setKeranjang] = useState<KeranjangItem[]>([]);
   const [dibayar, setDibayar] = useState('');
   const [namaPelanggan, setNamaPelanggan] = useState('');
-  const [bon, setBon] = useState(false);
+  /** true = jumlah dibayar belum diketahui; struk dicetak hanya dengan TOTAL. */
+  const [tanpaBayar, setTanpaBayar] = useState(false);
   const [pesan, setPesan] = useState('');
   /** Laporan satu-satunya yang dilihat kasir: hasil tutup kas yang baru saja dia lakukan. */
   const [laporanTutup, setLaporanTutup] = useState<Shift | null>(null);
@@ -57,45 +55,29 @@ export default function Kasir() {
     return () => setMenuTersembunyi(false);
   }, [laporanTutup, setMenuTersembunyi]);
   const [error, setError] = useState('');
+  /** Galat qty dari kotak angka; ditampilkan tepat di bawah tabel keranjang. */
+  const [errorQty, setErrorQty] = useState('');
   const [sedangSimpan, setSedangSimpan] = useState(false);
   const [editBaris, setEditBaris] = useState<number | null>(null);
-  const [bukaKalkulator, setBukaKalkulator] = useState(false);
-  const [bukaScan, setBukaScan] = useState(false);
+  const [bukaScan, setBukaScan] = useState<'lokal' | 'ai' | null>(null);
   const kotakKeranjang = useRef<HTMLDivElement>(null);
 
   // Kas harus dibuka dulu: tanpa shift, uang fisik saat tutup kas tidak bisa dibandingkan.
-  const {
-    shift,
-    memuat: memuatKas,
-    online: onlineKas,
-    buka: bukaKas,
-    tutup: tutupKas,
-    catatPengeluaran,
-    batalPengeluaran,
-  } = useShift();
+  const { shift, memuat: memuatKas, buka: bukaKas, tutup: tutupKas } = useShift();
   const [modalAwal, setModalAwal] = useState('');
   const [sedangKas, setSedangKas] = useState(false);
   const [errorKas, setErrorKas] = useState('');
   const [dialogTutup, setDialogTutup] = useState(false);
-  /** Nama pelanggan yang sudah pernah bon — dipakai <datalist>, bukan dropdown buatan sendiri. */
-  const [daftarPelanggan, setDaftarPelanggan] = useState<string[]>([]);
   const [uangFisik, setUangFisik] = useState('');
   const [catatanKas, setCatatanKas] = useState('');
-  /** Pop up "Kas Keluar": uang laci yang dipakai selama shift (beli barang, bayar ongkos). */
-  const [dialogKeluar, setDialogKeluar] = useState(false);
-  const [jumlahKeluar, setJumlahKeluar] = useState('');
-  const [ketKeluar, setKetKeluar] = useState('');
-  const [sedangKeluar, setSedangKeluar] = useState(false);
 
-  // Saran nama pelanggan: sekali per kunjungan layar kasir, dan hanya saat online.
-  // Offline tetap bisa mengetik nama bebas; saran nama bukan syarat berjualan.
+  // Tombol Tutup Kas di drawer HP membuka dialog yang sama di layar ini.
   useEffect(() => {
-    if (!online) return;
-    api
-      .getSilent<{ nama: string }[]>('/customers?aktif=true&limit=500')
-      .then((rows) => setDaftarPelanggan(rows.map((r) => r.nama)))
-      .catch(() => setDaftarPelanggan([]));
-  }, [online]);
+    if (perintahKas !== 'tutup') return;
+    setErrorKas('');
+    setDialogTutup(true);
+    mintaKas(null);
+  }, [perintahKas, mintaKas]);
 
   /**
    * Barang yang baru ditambahkan selalu jadi baris paling bawah. Tanpa ini, keranjang yang
@@ -123,9 +105,7 @@ export default function Kasir() {
   /** Total barang (jenis/baris) dan total qty seluruh keranjang, ditampilkan di kartu pembayaran. */
   const totalQty = keranjang.reduce((s, it) => s + it.qty, 0);
   const dibayarAngka = parseUang(dibayar);
-  // Bon: sisa tagihan pelanggan, jadi tidak ada kembalian dan boleh kurang bayar.
-  const sisaBon = Math.max(total - dibayarAngka, 0);
-  const kembalian = bon ? 0 : dibayarAngka - total;
+  const kembalian = tanpaBayar ? 0 : dibayarAngka - total;
 
   /**
    * Penjagaan stok di sisi kasir. Server tetap penjaga terakhir (menolak 422), tapi kalau
@@ -267,22 +247,26 @@ export default function Kasir() {
     if (p && u) tambahItem(p, u);
   }
 
-  function ubahQty(idx: number, delta: number) {
+  /** Ganti qty satu baris langsung dari angka yang diketik kasir. false = ditolak. */
+  function ubahQtyKe(idx: number, q: number): boolean {
     const it = keranjang[idx];
-    if (!it) return;
-    const q = it.qty + delta;
-    if (q < 1) return;
+    if (!it) return false;
+    if (!Number.isInteger(q) || q < 1) return false;
     const tolak = pesanStokTidakCukup(it.product_id, it.name, it.isi * q, idx);
     if (tolak) {
-      setError(tolak);
-      return;
+      // Tampilkan tepat di bawah tabel: kasir tidak perlu menggulir ke kartu pembayaran
+      // untuk tahu kenapa angkanya kembali ke qty sebelumnya.
+      setErrorQty(tolak);
+      return false;
     }
+    setErrorQty('');
     setError('');
     setKeranjang((prev) => {
       const next = [...prev];
       next[idx] = { ...next[idx], qty: q };
       return next;
     });
+    return true;
   }
 
   /** Simpan satu baris dari pop up: qty, harga, dan alasan sekaligus. */
@@ -306,6 +290,7 @@ export default function Kasir() {
   function hapusBaris(idx: number) {
     setKeranjang((prev) => prev.filter((_, i) => i !== idx));
     setEditBaris(null);
+    setErrorQty('');
   }
 
   /**
@@ -332,17 +317,11 @@ export default function Kasir() {
         return;
       }
     }
-    if (bon) {
-      if (!namaPelanggan.trim()) {
-        setError('Bon butuh nama pelanggan (untuk ditagih nanti).');
-        return;
-      }
-      if (dibayarAngka >= total) {
-        setError('Bon hanya untuk pembayaran yang kurang dari total. Matikan tombol Bon.');
-        return;
-      }
-    } else if (dibayarAngka < total) {
-      setError('Jumlah dibayar kurang dari total. Pakai tombol Bon kalau pelanggan berutang.');
+    // Saat "tanpa bayar" aktif, jumlah yang diterima belum diketahui: transaksi dicatat
+    // tunai penuh (dibayar = total) dan struk hanya mencetak TOTAL tanpa rincian bayar.
+    const dibayarSimpan = tanpaBayar ? total : dibayarAngka;
+    if (!tanpaBayar && dibayarAngka < total) {
+      setError('Jumlah dibayar kurang dari total.');
       return;
     }
 
@@ -350,20 +329,21 @@ export default function Kasir() {
     try {
       const { uuid } = await simpanPenjualan({
         items: keranjang,
-        // Toko hanya menerima tunai; pilihan metode bayar sudah dihapus dari layar kasir.
-        // Server mewajibkan `metode_bayar`, jadi nilainya tetap dikirim.
         metode_bayar: 'tunai',
-        dibayar: dibayarAngka,
+        dibayar: dibayarSimpan,
         kasir: user?.name ?? user?.username ?? '-',
         nama_pelanggan: namaPelanggan,
-        bon,
       });
       setKeranjang([]);
       setDibayar('');
       setNamaPelanggan('');
-      setBon(false);
+      setTanpaBayar(false);
       setPesan('');
-      navigate(`/kasir/struk/${uuid}${cetak ? '?cetak=1' : ''}`);
+      const q = new URLSearchParams();
+      if (cetak) q.set('cetak', '1');
+      if (tanpaBayar) q.set('tanpaBayar', '1');
+      const qs = q.toString();
+      navigate(`/kasir/struk/${uuid}${qs ? `?${qs}` : ''}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Gagal menyimpan transaksi');
     } finally {
@@ -416,53 +396,6 @@ export default function Kasir() {
     }
   }
 
-  /**
-   * Catat uang laci yang dipakai selama shift. Baris ini menempel ke shift di server,
-   * jadi "seharusnya di laci" langsung turun dan ikut terbaca saat tutup kas.
-   */
-  async function simpanKeluar() {
-    const jumlah = parseUang(jumlahKeluar);
-    if (!Number.isInteger(jumlah) || jumlah <= 0) {
-      setErrorKas('Jumlah harus angka lebih dari 0.');
-      return;
-    }
-    if (!ketKeluar.trim()) {
-      setErrorKas('Tulis uangnya dipakai untuk apa, mis. beli gula atau bayar ongkos.');
-      return;
-    }
-    setSedangKeluar(true);
-    setErrorKas('');
-    try {
-      const baru = await catatPengeluaran(jumlah, ketKeluar.trim());
-      setDialogKeluar(false);
-      setJumlahKeluar('');
-      setKetKeluar('');
-      setPesan(
-        `Kas keluar ${rupiah(jumlah)} dicatat. Seharusnya di laci sekarang ${rupiah(baru.kas_seharusnya ?? 0)}.`,
-      );
-    } catch (e) {
-      setErrorKas(e instanceof Error ? e.message : 'Gagal mencatat kas keluar');
-    } finally {
-      setSedangKeluar(false);
-    }
-  }
-
-  /** Batalkan pengeluaran yang salah catat (hanya selama kas masih terbuka). */
-  async function batalKeluar(id: number) {
-    setSedangKeluar(true);
-    setErrorKas('');
-    try {
-      await batalPengeluaran(id);
-    } catch (e) {
-      setErrorKas(e instanceof Error ? e.message : 'Gagal membatalkan pengeluaran');
-    } finally {
-      setSedangKeluar(false);
-    }
-  }
-
-  /** Baris kas keluar shift ini: rincian yang dibaca kasir sebelum menghitung uang fisik. */
-  const keluarShift = (shift?.rincian ?? []).filter((r) => r.tipe === 'keluar');
-
   /** Baris yang sedang dibuka pop up-nya; null kalau tidak ada (atau barisnya sudah hilang). */
   const idxEdit = editBaris !== null && keranjang[editBaris] ? editBaris : null;
 
@@ -503,11 +436,17 @@ export default function Kasir() {
         // dikerjakan di shift yang sudah selesai.
         <LaporanTutupKas shift={laporanTutup} onTutup={() => setLaporanTutup(null)} />
       ) : !shift ? (
-        <Card title="Buka Kas">
+        <Card className="mx-auto w-full max-w-md">
+          <div className="mb-3 flex items-center gap-2.5">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-teal-50 text-sm font-bold text-teal-800">
+              K
+            </span>
+            <div className="min-w-0">
+              <h1 className="text-lg font-semibold leading-6 tracking-tight text-slate-900">Buka Kas</h1>
+              <p className="text-xs text-slate-600">Modal awal di laci sebelum transaksi pertama.</p>
+            </div>
+          </div>
           <div className="space-y-3">
-            <p className="text-sm text-slate-600">
-              Isi modal awal (uang di laci sebelum jualan). Kas harus dibuka sebelum transaksi pertama.
-            </p>
             <div>
               <Label>Modal awal</Label>
               <InputUang
@@ -518,32 +457,29 @@ export default function Kasir() {
               />
             </div>
             {errorKas && <Alert>{errorKas}</Alert>}
-            {!onlineKas && <Alert tone="info">Offline: kas dibuka lokal, dicatat ke server saat online.</Alert>}
             <Button ukuran="lg" className="w-full" disabled={sedangKas} onClick={() => void simpanBukaKas()}>
               {sedangKas ? 'Membuka…' : 'Buka Kas'}
             </Button>
           </div>
         </Card>
       ) : (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
-          <span className="text-slate-600">
-            Kas dibuka {new Date(shift.dibuka_pada).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })} ·
-            modal <b className="text-slate-800">{rupiah(shift.modal_awal)}</b>
-            {!!shift.kas_keluar && (
-              <> · uang keluar <b className="text-amber-800">{rupiah(shift.kas_keluar)}</b></>
-            )}
-            {shift.kas_seharusnya !== undefined && (
-              <> · seharusnya di laci <b className="text-slate-800">{rupiah(shift.kas_seharusnya)}</b></>
-            )}
-          </span>
-          <span className="flex shrink-0 gap-2">
-            <Button variant="secondary" ukuran="sm" onClick={() => setDialogKeluar(true)}>
-              Kas Keluar
-            </Button>
-            <Button variant="secondary" ukuran="sm" onClick={() => setDialogTutup(true)}>
-              Tutup Kas
-            </Button>
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-2 shadow-kartu">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="h-2 w-2 shrink-0 rounded-full bg-teal-600" />
+            <div className="min-w-0">
+              <p className="text-sm font-semibold leading-5 tracking-tight text-slate-900">Kasir</p>
+              <p className="truncate text-[11px] leading-4 text-slate-600">
+                Kas dibuka {new Date(shift.dibuka_pada).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })} ·
+                modal <b className="text-slate-800">{rupiah(shift.modal_awal)}</b>
+                {shift.kas_seharusnya !== undefined && (
+                  <> · laci <b className="text-slate-800">{rupiah(shift.kas_seharusnya)}</b></>
+                )}
+              </p>
+            </div>
+          </div>
+          <Button variant="secondary" ukuran="sm" onClick={() => setDialogTutup(true)}>
+            Tutup Kas
+          </Button>
         </div>
       )}
 
@@ -564,7 +500,7 @@ export default function Kasir() {
                   type="search"
                   value={cari}
                   aria-label="Cari barang"
-                  placeholder="Ketik nama barang, lalu ketuk untuk menambah…"
+                  placeholder="Cari barang (nama / kategori)…"
                   onChange={(e) => setCari(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
@@ -575,20 +511,24 @@ export default function Kasir() {
                 />
 
                 {cari.trim() !== '' && (
-                  <div className="absolute inset-x-0 top-full z-20 mt-1 max-h-[50vh] overflow-y-auto rounded-md border border-slate-200 bg-white shadow-lg">
+                  <div className="absolute inset-x-0 top-full z-20 mt-1 max-h-[50vh] overflow-y-auto rounded-md border border-slate-200 bg-white shadow-kartu">
                     {hasil.map((p) => {
                       const sisaProduk = sisaStok(p.id);
                       return (
-                        <div key={p.id} className="border-b border-slate-100 px-2 py-2 last:border-0">
-                          <p className="truncate font-medium">{p.name}</p>
-                          <p className="text-xs text-slate-500">{p.category_name ?? 'Tanpa kategori'}</p>
+                        <div key={p.id} className="border-b border-slate-100 px-2.5 py-2 last:border-0">
+                          <div className="flex items-baseline justify-between gap-2">
+                            <p className="truncate text-sm font-semibold text-slate-800">{p.name}</p>
+                            <span className="shrink-0 text-[11px] text-slate-500">
+                              {p.category_name ?? 'Tanpa kategori'}
+                            </span>
+                          </div>
                           {/* Sisa stok dalam satuan hitung supaya kasir tahu sebelum mengetuk.
                               Tombolnya tetap bisa diketuk: menolak lewat pesan galat lebih jelas
                               daripada tombol mati tanpa alasan. */}
-                          <p className="text-xs">
+                          <p className="mt-0.5 text-[11px]">
                             <span className={sisaProduk.habis ? 'font-semibold text-red-700' : 'text-slate-600'}>
                               Sisa {sisaProduk.teks}
-                              {sisaProduk.habis ? ` · stok kosong (sisa ${sisaProduk.teks}), minta izin superadmin` : ''}
+                              {sisaProduk.habis ? ' · stok kosong' : ''}
                             </span>
                           </p>
                           <div className="mt-1 flex flex-wrap gap-1.5">
@@ -600,9 +540,9 @@ export default function Kasir() {
                                 // menyebut nama barangnya, jadi pembaca layar butuh ini.
                                 aria-label={`Tambah ${p.name} ${u.unit_name}`}
                                 onClick={() => tambahItem(p, u)}
-                                className="min-h-sentuh rounded-md border border-teal-300 bg-teal-50 px-3 py-1.5 text-sm font-semibold text-teal-900 active:bg-teal-100"
+                                className="min-h-sentuh rounded-md border border-teal-200 bg-teal-50 px-2.5 py-1.5 text-xs font-semibold text-teal-900 transition-colors hover:border-teal-400 active:bg-teal-100"
                               >
-                                {u.unit_name} · {rupiah(u.harga_jual)}
+                                {u.unit_name} · <b className="font-bold tabular-nums">{rupiah(u.harga_jual)}</b>
                               </button>
                             ))}
                           </div>
@@ -620,36 +560,48 @@ export default function Kasir() {
                 aria-label="Nama tuan/nyonya (opsional)"
                 placeholder="Tuan/Nyonya"
                 maxLength={100}
-                list="daftar-pelanggan"
                 className="sm:w-36 sm:shrink-0 lg:w-36 xl:w-44"
               />
-              <datalist id="daftar-pelanggan">
-                {daftarPelanggan.map((n) => (
-                  <option key={n} value={n} />
-                ))}
-              </datalist>
 
               {/* Jalan kedua mengisi keranjang: nota belanja pelanggan dipindai sekali, bukan
                   dicari satu per satu. Di layar sempit ia turun satu baris bersama nama
                   pelanggan, supaya kotak cari tetap selebar kolom (di 768px kolom kirinya
                   hanya ~400px; memaksa sebaris membuat kotak cari tinggal 130px). */}
-              <Button
-                variant="secondary"
-                className="shrink-0"
-                onClick={() => setBukaScan(true)}
-                aria-haspopup="dialog"
-              >
-                Scan Nota
-              </Button>
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
+                <Button
+                  variant="secondary"
+                  className="shrink-0"
+                  onClick={() => setBukaScan('lokal')}
+                  aria-haspopup="dialog"
+                >
+                  Scan Nota
+                </Button>
+                <Button
+                  variant="secondary"
+                  className="shrink-0"
+                  onClick={() => setBukaScan('ai')}
+                  aria-haspopup="dialog"
+                >
+                  Scan Nota (AI)
+                </Button>
+              </div>
 
               <div className="ml-auto flex shrink-0 items-center gap-2">
                 {/* Dihitung hanya kalau barisnya masih muat: di 768px penghitung ini
                     memaksa nama tuan/nyonya turun ke baris kedua dan memakan tinggi tabel. */}
-                <span className="hidden whitespace-nowrap text-sm font-semibold text-slate-700 lg:inline">
-                  Keranjang ({keranjang.length})
+                <span className="hidden whitespace-nowrap rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-700 lg:inline">
+                  {keranjang.length} barang
                 </span>
                 {keranjang.length > 0 && (
-                  <Button variant="ghost" ukuran="sm" className="text-red-700" onClick={() => setKeranjang([])}>
+                  <Button
+                    variant="ghost"
+                    ukuran="sm"
+                    className="!text-red-600 hover:!bg-red-50 hover:!text-red-700"
+                    onClick={() => {
+                      setKeranjang([]);
+                      setErrorQty('');
+                    }}
+                  >
                     Kosongkan
                   </Button>
                 )}
@@ -676,94 +628,86 @@ export default function Kasir() {
             >
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="border-b border-slate-100 text-left text-xs uppercase text-slate-500">
+                  <tr className="text-left text-[11px] uppercase tracking-wide text-slate-500">
                     {/* Judul kolom menempel di atas kotak gulirnya: kasir tetap tahu kolom mana
                         yang sedang dilihat walau isi keranjangnya panjang. */}
-                    <th className="sticky top-0 z-10 bg-white pb-1.5 pt-2 pr-2">Barang</th>
-                    <th className="sticky top-0 z-10 w-40 bg-white pb-1.5 pt-2 text-center">Qty</th>
-                    <th className="sticky top-0 z-10 hidden bg-white pb-1.5 pt-2 pr-3 text-right lg:table-cell">Harga</th>
-                    <th className="sticky top-0 z-10 hidden bg-white pb-1.5 pt-2 pr-3 text-right sm:table-cell">Subtotal</th>
-                    <th className="sticky top-0 z-10 bg-white pb-1.5 pt-2 pr-3 text-right">Hapus</th>
+                    <th className="sticky top-0 z-10 border-b border-slate-200 bg-white pb-1.5 pt-2 pl-1 pr-2 font-semibold">Barang</th>
+                    <th className="sticky top-0 z-10 w-[72px] border-b border-slate-200 bg-white px-2 pb-1.5 pt-2 text-center font-semibold">Qty</th>
+                    <th className="sticky top-0 z-10 hidden border-b border-slate-200 bg-white px-2 pb-1.5 pt-2 text-right font-semibold lg:table-cell">Harga</th>
+                    <th className="sticky top-0 z-10 hidden border-b border-slate-200 bg-white px-2 pb-1.5 pt-2 text-right font-semibold sm:table-cell">Subtotal</th>
+                    <th className="sticky top-0 z-10 w-[56px] border-b border-slate-200 border-l border-l-slate-200 bg-slate-50/80 px-1 pb-1.5 pt-2 text-center font-semibold">Hapus</th>
                   </tr>
                 </thead>
                 <tbody>
                   {keranjang.map((it, idx) => (
-                    <tr key={`${it.product_id}-${it.unit_id}`} className="h-11 border-b border-slate-50">
-                      <td className="max-w-0 w-full py-0 pr-2">
+                    <tr key={`${it.product_id}-${it.unit_id}`} className="h-12">
+                      <td className="max-w-0 w-full border-b border-slate-100 py-0 pl-1 pr-2">
                         <div className="flex items-center gap-2">
                           {/* Nomor baris: memudahkan kasir menyebut barang ke-N saat antre panjang. */}
-                          <span className="w-5 shrink-0 text-right text-xs text-slate-500">{idx + 1}</span>
+                          <span className="w-5 shrink-0 text-right text-[11px] tabular-nums text-slate-400">{idx + 1}</span>
                           <button
                             type="button"
                             onClick={() => setEditBaris(idx)}
                             title={it.alasan_ubah_harga ? `Alasan ubah harga: ${it.alasan_ubah_harga}` : undefined}
-                            className="flex h-11 min-w-0 flex-1 items-center gap-1.5 text-left"
+                            className="flex h-12 min-w-0 flex-1 items-center gap-1.5 text-left"
                           >
-                            <span className="min-w-0 truncate font-medium">{it.name}</span>
-                            <span className="shrink-0 text-xs text-slate-500">{it.unit_name}</span>
+                            <span className="min-w-0 truncate font-medium text-slate-800">{it.name}</span>
+                            <span className="shrink-0 text-[11px] text-slate-500">{it.unit_name}</span>
                             {it.harga !== it.harga_asli && (
-                              <span className="shrink-0 text-xs text-amber-700">· harga diubah</span>
+                              <span className="shrink-0 rounded-full border border-accent-300 bg-accent-50 px-1.5 py-0.5 text-[10px] font-medium text-slate-900">
+                                harga diubah
+                              </span>
                             )}
                           </button>
                         </div>
                         {/* Di HP kolom Subtotal tidak muat, jadi subtotalnya turun ke baris kedua
                             di bawah nama barang alih-alih memotong lebar nama. */}
-                        <span className="block pl-7 text-xs font-semibold text-slate-600 sm:hidden">
+                        <span className="block pl-7 text-[11px] font-semibold tabular-nums text-slate-600 sm:hidden">
                           {rupiah(it.harga * it.qty)}
                         </span>
                       </td>
-                      {/* Qty diubah langsung dari barisnya, tanpa perlu membuka apa pun.
-                          Kotak − dan + sengaja kecil (28px) supaya tidak mepet barisnya, tetapi
-                          tombolnya tetap 44×44px — target sentuh minimum yang dipegang proyek. */}
-                      <td className="py-0 pr-3">
-                        <div className="flex items-center justify-center gap-2">
-                          <button
-                            type="button"
-                            aria-label={`Kurangi qty ${it.name}`}
-                            disabled={it.qty <= 1}
-                            onClick={() => ubahQty(idx, -1)}
-                            className="flex h-11 w-11 items-center justify-center"
-                          >
-                            <span
-                              className={`flex h-7 w-7 items-center justify-center rounded-md bg-slate-100 text-lg font-semibold ${
-                                it.qty <= 1 ? 'text-slate-300' : 'text-slate-700'
-                              }`}
-                            >
-                              −
-                            </span>
-                          </button>
-                          <button
-                            type="button"
-                            aria-label={`Ubah qty ${it.name}`}
-                            onClick={() => setEditBaris(idx)}
-                            className="h-11 w-8 font-semibold text-slate-800"
-                          >
-                            {it.qty}
-                          </button>
-                          <button
-                            type="button"
-                            aria-label={`Tambah qty ${it.name}`}
-                            onClick={() => ubahQty(idx, 1)}
-                            className="flex h-11 w-11 items-center justify-center"
-                          >
-                            <span className="flex h-7 w-7 items-center justify-center rounded-md bg-slate-100 text-lg font-semibold text-slate-700">
-                              +
-                            </span>
-                          </button>
-                        </div>
+                      {/* Qty tetap input angka native. Kotak dan kolomnya dipisah jelas dari
+                          tombol Hapus supaya tidak mudah salah ketuk. */}
+                      <td className="border-b border-slate-100 px-2 py-1.5">
+                        <input
+                          type="number"
+                          inputMode="numeric"
+                          min={1}
+                          step={1}
+                          aria-label={`Qty ${it.name}`}
+                          key={`${idx}-${it.qty}`}
+                          defaultValue={it.qty}
+                          onFocus={(e) => e.currentTarget.select()}
+                          onBlur={(e) => {
+                            const q = Number(e.currentTarget.value);
+                            if (Number.isInteger(q) && q >= 1) {
+                              if (q !== it.qty && !ubahQtyKe(idx, q)) e.currentTarget.value = String(it.qty);
+                            } else {
+                              e.currentTarget.value = String(it.qty);
+                            }
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') e.currentTarget.blur();
+                            if (e.key === 'Escape') {
+                              e.currentTarget.value = String(it.qty);
+                              e.currentTarget.blur();
+                            }
+                          }}
+                          className="mx-auto block h-11 w-12 rounded-md border border-slate-300 bg-white text-center text-sm font-semibold tabular-nums text-slate-800 outline-none transition focus:border-teal-700 focus:ring-2 focus:ring-teal-700/15"
+                        />
                       </td>
-                      <td className="hidden whitespace-nowrap py-0 pr-3 text-right lg:table-cell">
+                      <td className="hidden whitespace-nowrap border-b border-slate-100 px-2 py-0 text-right tabular-nums text-slate-600 lg:table-cell">
                         {rupiah(it.harga)}
                       </td>
-                      <td className="hidden whitespace-nowrap py-0 pr-3 text-right font-semibold sm:table-cell">
+                      <td className="hidden whitespace-nowrap border-b border-slate-100 px-2 py-0 text-right font-semibold tabular-nums text-slate-800 sm:table-cell">
                         {rupiah(it.harga * it.qty)}
                       </td>
-                      <td className="py-0 pr-3 text-right">
+                      <td className="border-b border-l border-l-slate-200 border-b-slate-100 bg-slate-50/60 px-1 py-1.5 text-center">
                         <button
                           type="button"
                           aria-label={`Hapus ${it.name}`}
                           onClick={() => hapusBaris(idx)}
-                          className="h-11 w-11 rounded-md text-lg text-red-700 active:bg-red-50"
+                          className="mx-auto flex h-11 w-11 items-center justify-center rounded-md border border-red-200 bg-white text-base text-red-700 transition-colors hover:border-red-300 hover:bg-red-50 active:bg-red-100"
                         >
                           ✕
                         </button>
@@ -773,12 +717,15 @@ export default function Kasir() {
                 </tbody>
               </table>
 
-              {!keranjang.length && <Kosong>Keranjang kosong. Cari barang di kotak pencarian di atas.</Kosong>}
-              {keranjang.length > 0 && (
-                <p className="mt-1 text-xs text-slate-500">
-                  Tombol − dan + mengubah qty. Ketuk nama barang untuk ubah harga atau menghapusnya.
+              {errorQty && (
+                <p
+                  role="alert"
+                  className="mt-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800"
+                >
+                  {errorQty}
                 </p>
               )}
+              {!keranjang.length && <Kosong>Keranjang kosong. Cari barang di atas.</Kosong>}
             </div>
           </Card>
         </div>
@@ -787,81 +734,73 @@ export default function Kasir() {
         <div className="flex min-w-0 flex-col gap-3 md:min-h-0">
           <Card title="Pembayaran" className="shrink-0">
             <div className="space-y-3">
-              <div className="rounded-lg bg-slate-900 px-3 py-3 text-right">
-                <p className="text-xs text-slate-300">Total Pembayaran</p>
-                <p className="break-all text-3xl font-bold text-white">{rupiah(total)}</p>
+              <div className="rounded-lg bg-teal-700 px-3.5 py-3 text-right">
+                <p className="text-[11px] font-medium uppercase tracking-wide text-teal-50">Total Pembayaran</p>
+                <p className="break-all text-2xl font-bold leading-8 tabular-nums text-white sm:text-3xl">{rupiah(total)}</p>
               </div>
 
               {/* Total barang & qty dipisah dari kotak total: ini angka yang dicocokkan
                   kasir dengan belanjaan pembeli sebelum menagih, jadi harus terbaca
                   sebagai dua angka sendiri, bukan teks kecil di atas nominal. */}
               <div className="grid grid-cols-2 gap-2">
-                <div className="rounded-md bg-slate-50 px-3 py-2">
-                  <p className="text-xs text-slate-600">Jumlah barang</p>
-                  <p className="text-lg font-bold text-slate-800">{keranjang.length}</p>
+                <div className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5">
+                  <p className="text-[11px] text-slate-600">Jumlah barang</p>
+                  <p className="text-base font-bold tabular-nums text-slate-800">{keranjang.length}</p>
                 </div>
-                <div className="rounded-md bg-slate-50 px-3 py-2">
-                  <p className="text-xs text-slate-600">Total qty</p>
-                  <p className="text-lg font-bold text-slate-800">{totalQty}</p>
+                <div className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5">
+                  <p className="text-[11px] text-slate-600">Total qty</p>
+                  <p className="text-base font-bold tabular-nums text-slate-800">{totalQty}</p>
                 </div>
               </div>
 
               <div>
                 <Label>Dibayar</Label>
-                {/* Selalu kolom yang bisa diketik (laptop: klik lalu ketik angkanya), dan selalu
-                    ada jalur kalkulator besar untuk jari. Bedanya ditentukan PER KEJADIAN lewat
-                    `pointerType`, bukan media query `pointer: fine`: di laptop layar sentuh media
-                    query itu salah tebak, sehingga kolomnya tidak bisa diketik sama sekali. */}
-                <InputUang
-                  aria-label="Jumlah dibayar"
-                  placeholder="0"
-                  nilai={dibayar}
-                  onNilai={setDibayar}
-                  onPointerDown={(e) => {
-                    // Jari: buka kalkulator besar dan cegah fokus, supaya keyboard lembut HP
-                    // tidak muncul menutupi layar. Mouse/trackpad: biarkan fokus seperti biasa.
-                    if (e.pointerType === 'touch') {
-                      e.preventDefault();
-                      setBukaKalkulator(true);
-                    }
-                  }}
-                  className="text-right text-lg font-semibold"
-                />
-                <p className="mt-1 text-xs text-slate-500">
-                  Ketik angkanya langsung. Di layar sentuh, ketuk kolom ini untuk kalkulator besar.
-                </p>
-                {/* Bon = pelanggan bayar sebagian (atau belum bayar); sisanya jadi piutang
-                    atas namanya, bukan transaksi yang gagal. */}
+                {tanpaBayar ? (
+                  <p className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs text-slate-600">
+                    Struk tanpa rincian bayar.
+                  </p>
+                ) : (
+                  <InputUang
+                    aria-label="Jumlah dibayar"
+                    placeholder="0"
+                    nilai={dibayar}
+                    onNilai={setDibayar}
+                    enterKeyHint="done"
+                    className="text-right text-xl font-bold tabular-nums sm:text-2xl"
+                  />
+                )}
+                {/* Struk hanya memuat TOTAL: pelanggan belum memberi uang / jumlahnya belum
+                    diketahui. Dicatat tunai penuh, tanpa baris Dibayar & Kembalian di struk. */}
                 <button
                   type="button"
-                  aria-pressed={bon}
-                  onClick={() => setBon(!bon)}
-                  className={`mt-2 min-h-sentuh w-full rounded-md border px-3 py-2 text-sm font-semibold ${
-                    bon ? 'border-amber-500 bg-amber-50 text-amber-900' : 'border-slate-300 bg-white text-slate-600'
+                  aria-pressed={tanpaBayar}
+                  onClick={() => {
+                    setTanpaBayar(!tanpaBayar);
+                    if (!tanpaBayar) setDibayar('');
+                  }}
+                  className={`mt-2 min-h-sentuh w-full rounded-md border px-3 py-2 text-xs font-semibold transition-colors ${
+                    tanpaBayar
+                      ? 'border-accent-400 bg-accent-50 text-slate-900'
+                      : 'border-slate-300 bg-white text-slate-600 hover:border-slate-400 hover:bg-slate-50'
                   }`}
                 >
-                  {bon ? 'Bon aktif — sisa jadi piutang' : 'Bon (pelanggan berutang)'}
+                  {tanpaBayar
+                    ? 'Tanpa bayar aktif — cetak hanya TOTAL'
+                    : 'Cetak tanpa bayar (pelanggan belum bayar)'}
                 </button>
               </div>
 
-              <div className="flex items-center justify-between text-base">
-                <span>{bon ? 'Sisa (piutang)' : 'Kembalian'}</span>
-                <span
-                  className={
-                    bon ? 'font-bold text-amber-800' : kembalian < 0 ? 'font-bold text-red-700' : 'font-bold'
-                  }
-                >
-                  {rupiah(keranjang.length ? (bon ? sisaBon : kembalian) : 0)}
-                </span>
-              </div>
-              {bon && !namaPelanggan.trim() && (
-                <p className="text-xs text-red-700">Isi nama tuan/nyonya dulu supaya piutangnya bisa ditagih.</p>
-              )}
-
-              {!online && (
-                <Alert tone="info">
-                  Offline, transaksi disimpan lokal{pending > 0 ? ` (${pending} menunggu sinkron)` : ''}.
-                </Alert>
+              {tanpaBayar ? (
+                <p className="rounded-md border border-accent-300 bg-accent-50 px-3 py-2 text-xs font-medium text-slate-900">
+                  Struk dicetak tanpa baris Dibayar &amp; Kembalian.
+                </p>
+              ) : (
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
+                  <span className="text-xs font-medium text-slate-600">Kembalian</span>
+                  <span className={`text-2xl font-bold tabular-nums ${kembalian < 0 ? 'text-red-700' : 'text-slate-900'}`}>
+                    {rupiah(keranjang.length ? kembalian : 0)}
+                  </span>
+                </div>
               )}
 
               {error && <Alert>{error}</Alert>}
@@ -875,17 +814,25 @@ export default function Kasir() {
       </div>
 
       <ActionBar className="md:hidden">
-        <div className="flex items-center justify-between gap-2 text-sm">
-          <span>
-            Total <b className="text-base">{rupiah(total)}</b>
-            <span className="ml-1 text-xs text-slate-600">
-              ({keranjang.length} barang · {totalQty} qty)
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <span className="min-w-0">
+            <span className="block text-[11px] text-slate-600">
+              {keranjang.length} barang · {totalQty} qty
             </span>
+            <b className="text-lg font-bold tabular-nums text-slate-900">{rupiah(total)}</b>
           </span>
-          <span className={bon ? 'text-amber-800' : kembalian < 0 ? 'text-red-700' : 'text-slate-600'}>
-            {bon ? 'Sisa' : 'Kembalian'}{' '}
-            <b className="text-base">{rupiah(keranjang.length ? (bon ? sisaBon : kembalian) : 0)}</b>
-          </span>
+          {tanpaBayar ? (
+            <span className="rounded-full border border-accent-300 bg-accent-50 px-2 py-0.5 text-[11px] font-medium text-slate-900">
+              Tanpa bayar
+            </span>
+          ) : (
+            <span className="text-right text-slate-600">
+              <span className="block text-[11px]">Kembalian</span>
+              <b className={`text-lg font-bold tabular-nums ${kembalian < 0 ? 'text-red-700' : 'text-slate-900'}`}>
+                {rupiah(keranjang.length ? kembalian : 0)}
+              </b>
+            </span>
+          )}
         </div>
         <div className="mt-2">{tombolSimpan('grid-cols-2')}</div>
       </ActionBar>
@@ -893,8 +840,9 @@ export default function Kasir() {
       )}
 
       <ScanNotaKasir
-        open={bukaScan}
-        onTutup={() => setBukaScan(false)}
+        open={bukaScan !== null}
+        awalMode={bukaScan ?? 'lokal'}
+        onTutup={() => setBukaScan(null)}
         produk={products}
         onMasukkan={(pilihan) => {
           const hasil = masukkanKeKeranjang(pilihan);
@@ -906,120 +854,23 @@ export default function Kasir() {
         }}
       />
 
-      <Kalkulator
-        open={bukaKalkulator}
-        onClose={() => setBukaKalkulator(false)}
-        nilai={dibayarAngka}
-        total={total}
-        onTerapkan={(v) => setDibayar(v > 0 ? String(v) : '')}
-      />
-
-      {dialogKeluar && (
-        <Modal open title="Kas Keluar" onClose={() => setDialogKeluar(false)} width="max-w-md">
-          <div className="space-y-3">
-            <p className="text-sm text-slate-600">
-              Catat uang laci yang dipakai selama shift (beli barang dagangan, bayar ongkos, dsb).
-              Jumlahnya otomatis mengurangi “seharusnya di laci” saat tutup kas.
-            </p>
-            <div>
-              <Label>Jumlah</Label>
-              <InputUang
-                nilai={jumlahKeluar}
-                onNilai={setJumlahKeluar}
-                placeholder="0"
-                className="text-right text-lg font-semibold"
-              />
-            </div>
-            <div>
-              <Label>Dipakai untuk apa</Label>
-              <Input
-                value={ketKeluar}
-                onChange={(e) => setKetKeluar(e.target.value)}
-                placeholder="mis. beli gula 5 kg di warung sebelah"
-              />
-            </div>
-            {keluarShift.length > 0 && (
-              <div className="rounded-lg bg-slate-50 px-3 py-2 text-sm">
-                <p className="text-xs font-semibold uppercase text-slate-500">Sudah dicatat shift ini</p>
-                <ul className="mt-1 space-y-1">
-                  {keluarShift.map((r) => (
-                    <li key={r.id} className="flex items-center justify-between gap-2">
-                      <span className="min-w-0 break-words">
-                        <span className="text-slate-500">{r.jam}</span> {r.keterangan ?? r.kategori}
-                      </span>
-                      <span className="flex shrink-0 items-center gap-2">
-                        <span className="font-medium">{rupiah(r.jumlah)}</span>
-                        {!r.ref_type && (
-                          <button
-                            type="button"
-                            onClick={() => void batalKeluar(r.id)}
-                            disabled={sedangKeluar}
-                            aria-label={`Batalkan pengeluaran ${r.keterangan ?? r.kategori}`}
-                            className="min-h-sentuh rounded px-1 text-xs font-medium text-red-700 underline disabled:opacity-50"
-                          >
-                            Batalkan
-                          </button>
-                        )}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {errorKas && <Alert>{errorKas}</Alert>}
-            {!onlineKas && <Alert tone="info">Mencatat kas keluar butuh koneksi ke server.</Alert>}
-            <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
-              <Button variant="secondary" ukuran="lg" onClick={() => setDialogKeluar(false)}>
-                Batal
-              </Button>
-              <Button ukuran="lg" disabled={sedangKeluar || !onlineKas} onClick={() => void simpanKeluar()}>
-                {sedangKeluar ? 'Menyimpan…' : 'Catat Kas Keluar'}
-              </Button>
-            </div>
-          </div>
-        </Modal>
-      )}
-
       {dialogTutup && (
         <Modal open title="Tutup Kas" onClose={() => setDialogTutup(false)} width="max-w-md">
           <div className="space-y-3">
-            <div className="rounded-lg bg-slate-50 px-3 py-2 text-sm">
+            <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm">
               <p className="flex justify-between">
-                <span>Modal awal</span>
-                <span>{rupiah(shift?.modal_awal ?? 0)}</span>
+                <span className="text-slate-600">Modal awal</span>
+                <span className="tabular-nums">{rupiah(shift?.modal_awal ?? 0)}</span>
               </p>
               <p className="mt-1 flex justify-between">
-                <span>Uang masuk (penjualan &amp; setoran)</span>
-                <span className="text-teal-800">+ {rupiah(shift?.kas_masuk ?? 0)}</span>
-              </p>
-              <p className="mt-1 flex justify-between">
-                <span>Uang keluar (dipakai)</span>
-                <span className="text-amber-800">− {rupiah(shift?.kas_keluar ?? 0)}</span>
+                <span className="text-slate-600">Uang masuk (tunai)</span>
+                <span className="tabular-nums text-teal-800">+ {rupiah(shift?.kas_masuk ?? 0)}</span>
               </p>
               <p className="mt-1 flex justify-between border-t border-slate-200 pt-1 font-semibold">
                 <span>Seharusnya di laci</span>
-                <span>{rupiah(shift?.kas_seharusnya ?? 0)}</span>
+                <span className="tabular-nums">{rupiah(shift?.kas_seharusnya ?? 0)}</span>
               </p>
             </div>
-            {keluarShift.length > 0 && (
-              <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm">
-                <p className="text-xs font-semibold uppercase text-amber-800">Uang dipakai selama shift</p>
-                <ul className="mt-1 space-y-1">
-                  {keluarShift.map((r) => (
-                    <li key={r.id} className="flex justify-between gap-2">
-                      <span className="min-w-0 break-words">
-                        <span className="text-slate-500">{r.jam}</span> {r.keterangan ?? r.kategori}
-                      </span>
-                      <span className="shrink-0 font-medium text-amber-900">{rupiah(r.jumlah)}</span>
-                    </li>
-                  ))}
-                </ul>
-                <p className="mt-1 flex justify-between border-t border-amber-200 pt-1 font-semibold text-amber-900">
-                  <span>Total dipakai</span>
-                  <span>{rupiah(shift?.kas_keluar ?? 0)}</span>
-                </p>
-              </div>
-            )}
             <div>
               <Label>Uang fisik dihitung</Label>
               <InputUang
@@ -1029,7 +880,7 @@ export default function Kasir() {
                 className="text-right text-lg font-semibold"
               />
               {uangFisik !== '' && (
-                <p className={`mt-1 text-sm font-semibold ${parseUang(uangFisik) - (shift?.kas_seharusnya ?? 0) < 0 ? 'text-red-700' : 'text-teal-800'}`}>
+                <p className={`mt-1 text-xs font-semibold ${parseUang(uangFisik) - (shift?.kas_seharusnya ?? 0) < 0 ? 'text-red-700' : 'text-teal-800'}`}>
                   Selisih {rupiah(parseUang(uangFisik) - (shift?.kas_seharusnya ?? 0))}
                 </p>
               )}
@@ -1039,12 +890,11 @@ export default function Kasir() {
               <Input value={catatanKas} onChange={(e) => setCatatanKas(e.target.value)} placeholder="mis. uang kembalian kurang" />
             </div>
             {errorKas && <Alert>{errorKas}</Alert>}
-            {!onlineKas && <Alert tone="info">Tutup kas butuh koneksi ke server.</Alert>}
             <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
               <Button variant="secondary" ukuran="lg" onClick={() => setDialogTutup(false)}>
                 Batal
               </Button>
-              <Button ukuran="lg" disabled={sedangKas || !onlineKas} onClick={() => void simpanTutupKas()}>
+              <Button ukuran="lg" disabled={sedangKas} onClick={() => void simpanTutupKas()}>
                 {sedangKas ? 'Menutup…' : 'Tutup Kas'}
               </Button>
             </div>
@@ -1092,28 +942,18 @@ function DialogBaris({
       <div className="space-y-3">
         <div>
           <Label>Qty ({item.unit_name})</Label>
-          <div className="flex items-center gap-2">
-            <Button
-              variant="secondary"
-              ukuran="lg"
-              aria-label="Kurangi qty"
-              disabled={qty <= 1}
-              className="w-14 text-lg"
-              onClick={() => setQty(qty - 1)}
-            >
-              −
-            </Button>
-            <span className="w-12 text-center text-lg font-semibold">{qty}</span>
-            <Button
-              variant="secondary"
-              ukuran="lg"
-              aria-label="Tambah qty"
-              className="w-14 text-lg"
-              onClick={() => setQty(qty + 1)}
-            >
-              +
-            </Button>
-          </div>
+          <Input
+            aria-label="Qty"
+            type="number"
+            inputMode="numeric"
+            min={1}
+            step={1}
+            value={qty}
+            onChange={(e) => setQty(Number.parseInt(e.target.value, 10) || 0)}
+            onFocus={(e) => e.currentTarget.select()}
+            className="!w-28 text-center text-lg font-semibold"
+          />
+          {qty < 1 && <p className="mt-1 text-xs text-red-700">Qty minimal 1.</p>}
         </div>
 
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -1138,13 +978,13 @@ function DialogBaris({
               placeholder="mis. pembeli langganan, harga promo"
             />
             {!alasan.trim() && (
-              <p className="mt-1 text-xs text-red-700">Alasan wajib diisi sebelum harga bisa disimpan.</p>
+              <p className="mt-1 text-xs text-red-700">Alasan wajib diisi.</p>
             )}
           </div>
         )}
 
         <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
-          <Button variant="ghost" ukuran="lg" className="text-red-700 sm:mr-auto" onClick={onHapus}>
+          <Button variant="ghost" ukuran="lg" className="!text-red-600 hover:!bg-red-50 hover:!text-red-700 sm:mr-auto" onClick={onHapus}>
             Hapus barang
           </Button>
           <Button variant="secondary" ukuran="lg" onClick={onBatal}>

@@ -1,12 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
 import { Alert, Button, Card, Input, InputPassword, Kosong, Label, Modal, Select } from '../components/ui';
-import { useOnline } from '../lib/useOnline';
 import { useAuth } from '../store';
 import type { UserRow } from '../types';
 
 export default function Users() {
-  const online = useOnline();
   const saya = useAuth((s) => s.user);
 
   const [rows, setRows] = useState<UserRow[]>([]);
@@ -25,7 +23,6 @@ export default function Users() {
   const [aktif, setAktif] = useState(true);
 
   const muat = useCallback(async () => {
-    if (!online) return;
     setError('');
     try {
       const data = await api.get<UserRow[] | { data: UserRow[] }>('/users');
@@ -33,7 +30,7 @@ export default function Users() {
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Gagal memuat pengguna');
     }
-  }, [online]);
+  }, []);
 
   useEffect(() => {
     void muat();
@@ -127,40 +124,60 @@ export default function Users() {
   }
 
   return (
-    <div className="mx-auto max-w-4xl space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="min-w-0 text-lg font-semibold">Pengguna</h1>
-        <Button onClick={bukaTambah} disabled={!online}>
-          + Tambah Pengguna
-        </Button>
+    <div className="mx-auto max-w-4xl space-y-3">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0">
+          <p className="mb-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-teal-700">Sistem</p>
+          <h1 className="text-xl font-semibold leading-7 tracking-[-0.01em] text-slate-900 sm:text-2xl">Pengguna</h1>
+          <p className="mt-1 max-w-2xl text-sm leading-5 text-slate-600">Kelola akun kasir dan superadmin.</p>
+        </div>
+        <Button onClick={bukaTambah}>+ Tambah Pengguna</Button>
       </div>
 
-      {!online && <Alert tone="info">Manajemen pengguna hanya bisa dibuka saat online.</Alert>}
       {error && <Alert>{error}</Alert>}
 
-      <Card title={`Daftar Pengguna (${tampil.length})`}>
-        <div className="mb-3">
+      <Card
+        padat
+        title={
+          <span className="flex items-center gap-2">
+            <span className="h-3.5 w-[3px] rounded-full bg-teal-700" />
+            Daftar Pengguna
+            <span className="rounded-full border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-slate-600">
+              {tampil.length}
+            </span>
+          </span>
+        }
+      >
+        <div className="border-b border-slate-100 px-3 py-2.5">
           <Input
             type="search"
             value={cari}
             onChange={(e) => setCari(e.target.value)}
             placeholder="Nama atau username…"
             aria-label="Cari pengguna"
+            className="max-w-sm py-1.5 text-xs sm:text-sm"
           />
         </div>
 
         {/* Di HP dibaca sebagai kartu; tabelnya hanya muncul dari md ke atas. */}
-        <ul className="space-y-2 md:hidden">
+        <ul className="space-y-1.5 p-2.5 md:hidden">
           {tampil.map((u) => (
-            <li key={u.id} className="min-w-0 rounded-md border border-slate-200 p-3">
+            <li
+              key={u.id}
+              className={`min-w-0 rounded-lg border border-slate-200 border-l-[3px] bg-white p-2.5 ${
+                u.is_active ? 'border-l-teal-700/70' : 'border-l-slate-300'
+              }`}
+            >
               <div className="flex items-start justify-between gap-2">
                 <span className="min-w-0 break-words font-medium">
                   {u.name}
                   {u.id === saya?.id && <span className="ml-2 text-xs text-slate-500">(Anda)</span>}
                 </span>
                 <span
-                  className={`shrink-0 rounded-full px-2 py-0.5 text-xs ${
-                    u.is_active ? 'bg-teal-50 text-teal-700' : 'bg-slate-100 text-slate-600'
+                  className={`shrink-0 rounded-full border px-2 py-0.5 text-xs font-medium ${
+                    u.is_active
+                      ? 'border-teal-200 bg-teal-50 text-teal-800'
+                      : 'border-slate-200 bg-slate-100 text-slate-600'
                   }`}
                 >
                   {u.is_active ? 'Aktif' : 'Nonaktif'}
@@ -175,7 +192,7 @@ export default function Users() {
                 </Button>
                 <Button
                   variant="ghost"
-                  className="text-red-700"
+                  className="text-red-700 hover:bg-red-50 hover:text-red-800"
                   onClick={() => hapus(u)}
                   disabled={u.id === saya?.id}
                   title={u.id === saya?.id ? 'Tidak dapat menghapus akun sendiri' : ''}
@@ -190,39 +207,41 @@ export default function Users() {
         <div className="tabel-scroll hidden md:block">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-slate-100 text-left text-xs uppercase text-slate-500">
-                <th className="py-2">Nama</th>
-                <th className="py-2">Username</th>
-                <th className="py-2">Role</th>
-                <th className="py-2">Status</th>
-                <th className="py-2 text-right">Aksi</th>
+              <tr className="border-b border-slate-200 bg-slate-50 text-left text-[11px] uppercase tracking-wide text-slate-600">
+                <th className="px-3 py-2 font-semibold">Nama</th>
+                <th className="px-3 py-2 font-semibold">Username</th>
+                <th className="px-3 py-2 font-semibold">Role</th>
+                <th className="px-3 py-2 font-semibold">Status</th>
+                <th className="px-3 py-2 text-right font-semibold">Aksi</th>
               </tr>
             </thead>
             <tbody>
               {tampil.map((u) => (
-                <tr key={u.id} className="border-b border-slate-50">
-                  <td className="min-w-0 break-words py-2 font-medium">
+                <tr key={u.id} className="border-b border-slate-100 last:border-0 hover:bg-slate-50/60">
+                  <td className="min-w-0 break-words px-3 py-2 font-medium text-slate-800">
                     {u.name}
-                    {u.id === saya?.id && <span className="ml-2 text-xs text-slate-500">(Anda)</span>}
+                    {u.id === saya?.id && <span className="ml-2 text-[11px] text-slate-500">(Anda)</span>}
                   </td>
-                  <td className="py-2">{u.username}</td>
-                  <td className="py-2">{u.role === 'superadmin' ? 'Superadmin' : 'Kasir'}</td>
-                  <td className="py-2">
+                  <td className="px-3 py-2 text-xs text-slate-600">{u.username}</td>
+                  <td className="px-3 py-2 text-xs text-slate-600">{u.role === 'superadmin' ? 'Superadmin' : 'Kasir'}</td>
+                  <td className="px-3 py-2">
                     <span
-                      className={`rounded-full px-2 py-0.5 text-xs ${
-                        u.is_active ? 'bg-teal-50 text-teal-700' : 'bg-slate-100 text-slate-600'
+                      className={`rounded-full border px-1.5 py-0.5 text-[10px] font-medium ${
+                        u.is_active
+                          ? 'border-teal-200 bg-teal-50 text-teal-800'
+                          : 'border-slate-200 bg-slate-100 text-slate-600'
                       }`}
                     >
                       {u.is_active ? 'Aktif' : 'Nonaktif'}
                     </span>
                   </td>
-                  <td className="whitespace-nowrap py-2 text-right">
+                  <td className="whitespace-nowrap px-3 py-2 text-right">
                     <Button variant="ghost" onClick={() => bukaEdit(u)}>
                       Ubah
                     </Button>
                     <Button
                       variant="ghost"
-                      className="text-red-700"
+                      className="text-red-700 hover:bg-red-50 hover:text-red-800"
                       onClick={() => hapus(u)}
                       disabled={u.id === saya?.id}
                       title={u.id === saya?.id ? 'Tidak dapat menghapus akun sendiri' : ''}
@@ -235,7 +254,7 @@ export default function Users() {
             </tbody>
           </table>
         </div>
-        {!rows.length && <Kosong>{online ? 'Belum ada pengguna.' : 'Menyambung ke server…'}</Kosong>}
+        {!rows.length && <Kosong>Belum ada pengguna.</Kosong>}
         {!!rows.length && !tampil.length && (
           <Kosong>Tidak ada pengguna yang cocok dengan pencarian "{cari.trim()}".</Kosong>
         )}
@@ -276,7 +295,7 @@ export default function Users() {
                 onChange={(e) => setPasswordLama(e.target.value)}
                 autoComplete="current-password"
               />
-              <p className="mt-1 text-xs text-slate-500">
+              <p className="mt-1 text-xs text-slate-600">
                 Wajib diisi karena Anda mengganti password akun sendiri.
               </p>
             </div>
@@ -289,14 +308,14 @@ export default function Users() {
             </Select>
           </div>
           {/* Baris checkbox setinggi 44px supaya nyaman dipencet di HP. */}
-          <label className="flex min-h-sentuh cursor-pointer items-center gap-3 text-sm">
+          <label className="flex min-h-sentuh cursor-pointer items-center gap-2.5 text-sm text-slate-700">
             <input
               type="checkbox"
-              className="h-5 w-5 shrink-0"
+              className="centang"
               checked={aktif}
               onChange={(e) => setAktif(e.target.checked)}
             />
-            Aktif
+            <span>{aktif ? 'Aktif' : 'Nonaktif'}</span>
           </label>
 
           {error && <Alert>{error}</Alert>}

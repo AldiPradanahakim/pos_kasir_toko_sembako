@@ -109,28 +109,38 @@ export default function CariSelect({
             setBuka(false);
           }
         }}
+        className="pr-8"
       />
 
       {buka && !disabled && (
         <div
           id={idDaftar}
           role="listbox"
-          className="absolute inset-x-0 top-full z-30 mt-1 max-h-[50vh] overflow-y-auto rounded-md border border-slate-200 bg-white shadow-lg"
+          className="absolute inset-x-0 top-full z-30 mt-1 max-h-[50vh] overflow-y-auto rounded-md border border-slate-200 bg-white py-1 shadow-kartu"
         >
           {hasil.length > 0 ? (
-            hasil.map((o) => (
-              <button
-                key={String(o.value)}
-                type="button"
-                role="option"
-                aria-selected={String(o.value) === value}
-                onClick={() => pilih(o)}
-                className="flex min-h-sentuh w-full flex-col items-start justify-center border-b border-slate-100 px-3 py-2 text-left hover:bg-slate-50 active:bg-slate-100"
-              >
-                <span className="w-full truncate text-sm">{o.label}</span>
-                {o.hint && <span className="w-full truncate text-xs text-slate-500">{o.hint}</span>}
-              </button>
-            ))
+            hasil.map((o) => {
+              const dipilih = String(o.value) === value;
+              return (
+                <button
+                  key={String(o.value)}
+                  type="button"
+                  role="option"
+                  aria-selected={dipilih}
+                  onClick={() => pilih(o)}
+                  className={`flex min-h-sentuh w-full flex-col items-start justify-center border-l-2 px-2.5 py-1.5 text-left transition-colors ${
+                    dipilih
+                      ? 'border-l-teal-700 bg-teal-50/70'
+                      : 'border-l-transparent hover:bg-slate-50 active:bg-slate-100'
+                  }`}
+                >
+                  <span className={`w-full truncate text-sm ${dipilih ? 'font-semibold text-teal-900' : 'text-slate-800'}`}>
+                    {o.label}
+                  </span>
+                  {o.hint && <span className="w-full truncate text-[11px] text-slate-600">{o.hint}</span>}
+                </button>
+              );
+            })
           ) : (
             <Kosong>{kosong}</Kosong>
           )}

@@ -12,8 +12,8 @@ android {
         applicationId "id.tokohakim.pos"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode 8
+        versionName "2.0.3"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -36,6 +36,11 @@ android {
         }
     }
     buildTypes {
+        debug {
+            // Kunci yang sama dengan release: hasi Run di Android Studio (varian debug) bisa
+            // menimpa instalasi release di perangkat yang sama tanpa uninstall, begitu juga sebaliknya.
+            if (adaKeystore) signingConfig signingConfigs.release
+        }
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'

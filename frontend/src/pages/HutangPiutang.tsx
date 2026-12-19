@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
 import { Alert, Button, Card, Input, InputUang, Kosong, Label, Modal, Select, Stat } from '../components/ui';
 import { formatTanggal, parseUang, rupiah, tanggalLokal } from '../lib/format';
-import { useOnline } from '../lib/useOnline';
 import { useAuth } from '../store';
 import type { PelangganSaldo } from '../types';
 
@@ -47,7 +46,6 @@ export default function HutangPiutang() {
    * Server menegakkan hal yang sama (PUT/DELETE /debts butuh superadmin).
    */
   const superadmin = useAuth((st) => st.user?.role) === 'superadmin';
-  const online = useOnline();
 
   const [rows, setRows] = useState<CatatanHutang[]>([]);
   /** Saldo tagihan per pelanggan: yang dilihat pemilik saat menagih. */
@@ -92,8 +90,8 @@ export default function HutangPiutang() {
   }, []);
 
   useEffect(() => {
-    if (online) void muat();
-  }, [muat, online]);
+    void muat();
+  }, [muat]);
 
   const daftar = rows.filter((d) => {
     if (tipe && d.tipe !== tipe) return false;
@@ -222,43 +220,62 @@ export default function HutangPiutang() {
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-lg font-semibold">Hutang &amp; Piutang</h1>
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <div className="min-w-0">
+          <h1 className="text-lg font-semibold tracking-tight text-slate-900">Hutang &amp; Piutang</h1>
+          <p className="mt-0.5 text-xs text-slate-600">Catat hutang ke supplier, piutang pelanggan, dan cicilannya.</p>
+        </div>
         <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" onClick={() => void muat()} disabled={!online || memuat}>
+          <Button variant="secondary" onClick={() => void muat()} disabled={memuat}>
             {memuat ? 'Memuat…' : 'Muat ulang'}
           </Button>
-          <Button onClick={bukaTambah} disabled={!online}>
-            + Catat
-          </Button>
+          <Button onClick={bukaTambah}>+ Catat</Button>
         </div>
       </div>
 
-      {!online && <Alert tone="info">Data hutang &amp; piutang hanya bisa dibuka dan diubah saat online.</Alert>}
       {error && <Alert>{error}</Alert>}
 
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-        <Stat label="Belum lunas (hutang)" nilai={rupiah(belumLunasUtang)} tone="merah" hint="kita yang berhutang" />
-        <Stat label="Belum lunas (piutang)" nilai={rupiah(belumLunasPiutang)} tone="kuning" hint="pelanggan berhutang" />
+        <Stat
+          label="Belum lunas (hutang)"
+          nilai={rupiah(belumLunasUtang)}
+          tone="kuning"
+          hint="kita yang berhutang"
+          className="border-l-[3px] border-l-accent-500"
+        />
+        <Stat
+          label="Belum lunas (piutang)"
+          nilai={rupiah(belumLunasPiutang)}
+          tone="kuning"
+          hint="pelanggan berhutang"
+          className="border-l-[3px] border-l-accent-500"
+        />
         <Stat
           label="Total belum lunas"
           nilai={rupiah(belumLunasUtang + belumLunasPiutang)}
-          className="col-span-2 sm:col-span-1"
+          className="col-span-2 border-l-[3px] border-l-slate-400 sm:col-span-1"
         />
       </div>
 
-      <Card title="Filter">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div>
+      <Card
+        title={
+          <span className="flex items-center gap-2">
+            <span className="h-3.5 w-[3px] rounded-full bg-teal-700" />
+            Filter
+          </span>
+        }
+      >
+        <div className="grid grid-cols-2 gap-2">
+          <div className="min-w-0">
             <Label>Tipe</Label>
             <Select value={tipe} onChange={(e) => setTipe(e.target.value)}>
               <option value="">Semua</option>
-              <option value="utang">Hutang (kita yang berhutang)</option>
-              <option value="piutang">Piutang (pelanggan berhutang)</option>
+              <option value="utang">Hutang</option>
+              <option value="piutang">Piutang</option>
             </Select>
           </div>
-          <div>
+          <div className="min-w-0">
             <Label>Status</Label>
             <Select value={status} onChange={(e) => setStatus(e.target.value)}>
               <option value="">Semua</option>
@@ -270,9 +287,18 @@ export default function HutangPiutang() {
       </Card>
 
       <Card
-        title={`Piutang per Pelanggan (${saldo.length})`}
+        padat
+        title={
+          <span className="flex items-center gap-2">
+            <span className="h-3.5 w-[3px] rounded-full bg-accent-500" />
+            Piutang per Pelanggan
+            <span className="rounded-full border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-slate-600">
+              {saldo.length}
+            </span>
+          </span>
+        }
         actions={
-          <span className="text-sm text-slate-600">
+          <span className="text-[11px] font-medium tabular-nums text-slate-600">
             Total {rupiah(saldo.reduce((a, r) => a + Number(r.sisa), 0))}
           </span>
         }
@@ -280,32 +306,66 @@ export default function HutangPiutang() {
         {!saldo.length ? (
           <Kosong>Belum ada pelanggan yang berutang.</Kosong>
         ) : (
-          <div className="tabel-scroll">
-            <table className="w-full text-sm">
+          <>
+            {/* HP: kartu per pelanggan, tabel lebar hanya dari md ke atas. */}
+            <div className="space-y-1.5 p-2.5 md:hidden">
+              {saldo.map((r) => (
+                <div
+                  key={`${r.customer_id ?? 'x'}-${r.nama}`}
+                  className="min-w-0 rounded-md border border-slate-200 border-l-[3px] border-l-accent-500 bg-white p-2.5"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="break-words text-sm font-medium">{r.nama}</p>
+                      {r.telepon && <p className="text-xs text-slate-500">{r.telepon}</p>}
+                    </div>
+                    <p className="shrink-0 text-sm font-semibold tabular-nums text-slate-900">{rupiah(Number(r.sisa))}</p>
+                  </div>
+                  <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs text-slate-600">
+                      {r.jumlah_bon} bon · tertua {formatTanggal(r.bon_tertua)}
+                    </p>
+                    <Button
+                      variant="secondary"
+                      ukuran="sm"
+                      onClick={() => {
+                        setTipe('piutang');
+                        setStatus('belum');
+                        setCari(r.nama);
+                      }}
+                    >
+                      Lihat bon
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="tabel-scroll hidden md:block">
+              <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-slate-100 text-left text-xs uppercase text-slate-500">
-                  <th className="py-2 pr-3">Pelanggan</th>
-                  <th className="py-2 pr-3 text-right">Bon</th>
-                  <th className="py-2 pr-3 text-right">Sisa</th>
-                  <th className="py-2 pr-3">Bon tertua</th>
-                  <th className="py-2 text-right">Aksi</th>
+                <tr className="border-b border-slate-200 bg-slate-50/60 text-left text-[11px] uppercase tracking-wide text-slate-500">
+                  <th className="px-3 py-2 font-semibold">Pelanggan</th>
+                  <th className="px-3 py-2 text-right font-semibold">Bon</th>
+                  <th className="px-3 py-2 text-right font-semibold">Sisa</th>
+                  <th className="px-3 py-2 font-semibold">Bon tertua</th>
+                  <th className="px-3 py-2 text-right font-semibold">Aksi</th>
                 </tr>
               </thead>
               <tbody>
                 {saldo.map((r) => (
-                  <tr key={`${r.customer_id ?? 'x'}-${r.nama}`} className="border-b border-slate-50">
-                    <td className="py-2 pr-3">
-                      <p className="font-medium">{r.nama}</p>
-                      {r.telepon && <p className="text-xs text-slate-500">{r.telepon}</p>}
+                  <tr key={`${r.customer_id ?? 'x'}-${r.nama}`} className="border-b border-slate-100 last:border-0 hover:bg-slate-50/60">
+                    <td className="px-3 py-2">
+                      <p className="font-medium text-slate-800">{r.nama}</p>
+                      {r.telepon && <p className="text-[11px] tabular-nums text-slate-500">{r.telepon}</p>}
                     </td>
-                    <td className="py-2 pr-3 text-right">{r.jumlah_bon}</td>
-                    <td className="py-2 pr-3 text-right font-semibold">{rupiah(Number(r.sisa))}</td>
-                    <td className="whitespace-nowrap py-2 pr-3">{formatTanggal(r.bon_tertua)}</td>
-                    <td className="whitespace-nowrap py-2 text-right">
+                    <td className="px-3 py-2 text-right tabular-nums">{r.jumlah_bon}</td>
+                    <td className="px-3 py-2 text-right font-semibold tabular-nums text-slate-900">{rupiah(Number(r.sisa))}</td>
+                    <td className="whitespace-nowrap px-3 py-2 text-xs tabular-nums text-slate-600">{formatTanggal(r.bon_tertua)}</td>
+                    <td className="whitespace-nowrap px-3 py-2 text-right">
                       <Button
-                        variant="ghost"
+                        variant="secondary"
                         ukuran="sm"
-                        className="text-teal-700"
                         onClick={() => {
                           setTipe('piutang');
                           setStatus('belum');
@@ -318,26 +378,44 @@ export default function HutangPiutang() {
                   </tr>
                 ))}
               </tbody>
-            </table>
-          </div>
+              </table>
+            </div>
+          </>
         )}
       </Card>
 
-      <Card title={`Daftar (${tampil.length})`}>
-        <div className="mb-3">
+      <Card
+        padat
+        title={
+          <span className="flex items-center gap-2">
+            <span className="h-3.5 w-[3px] rounded-full bg-teal-700" />
+            Daftar Catatan
+            <span className="rounded-full border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-slate-600">
+              {tampil.length}
+            </span>
+          </span>
+        }
+      >
+        <div className="border-b border-slate-100 px-3 py-2.5">
           <Input
             type="search"
             value={cari}
             onChange={(e) => setCari(e.target.value)}
-            placeholder="Nama orang / supplier atau keterangan…"
+            placeholder="Cari nama, keterangan, kasir…"
             aria-label="Cari hutang piutang"
+            className="min-h-sentuh max-w-sm py-1.5 text-xs sm:text-sm"
           />
         </div>
 
         {/* HP: kartu per catatan. */}
-        <div className="space-y-2 md:hidden">
+        <div className="space-y-1.5 p-2.5 md:hidden">
           {tampil.map((d) => (
-            <div key={d.id} className="rounded-md border border-slate-200 p-3">
+            <div
+              key={d.id}
+              className={`min-w-0 rounded-md border border-slate-200 border-l-[3px] bg-white p-2.5 ${
+                lunas(d) ? 'border-l-teal-700/60' : 'border-l-accent-500'
+              }`}
+            >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="truncate text-sm font-medium">{d.pihak}</p>
@@ -347,7 +425,7 @@ export default function HutangPiutang() {
                   {d.jatuh_tempo && (
                     <p
                       className={`text-xs ${
-                        !lunas(d) && d.jatuh_tempo < tanggalLokal() ? 'font-semibold text-red-700' : 'text-slate-500'
+                        !lunas(d) && d.jatuh_tempo < tanggalLokal() ? 'font-semibold text-slate-900' : 'text-slate-500'
                       }`}
                     >
                       Jatuh tempo {formatTanggal(d.jatuh_tempo)}
@@ -357,7 +435,7 @@ export default function HutangPiutang() {
                   {d.keterangan && <p className="mt-0.5 text-xs text-slate-500">{d.keterangan}</p>}
                 </div>
                 <div className="shrink-0 text-right">
-                  <p className={`text-sm font-semibold ${lunas(d) ? 'text-slate-500' : 'text-slate-800'}`}>
+                  <p className={`text-sm font-semibold tabular-nums ${lunas(d) ? 'text-slate-500' : 'text-slate-900'}`}>
                     {rupiah(sisaDari(d))}
                   </p>
                   <p className="text-xs text-slate-500">dari {rupiah(d.jumlah)}</p>
@@ -365,8 +443,10 @@ export default function HutangPiutang() {
               </div>
               <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                 <span
-                  className={`rounded-full px-2 py-0.5 text-xs ${
-                    lunas(d) ? 'bg-teal-50 text-teal-700' : 'bg-amber-100 text-amber-800'
+                  className={`rounded-full border px-2 py-0.5 text-xs font-medium ${
+                    lunas(d)
+                      ? 'border-teal-200 bg-teal-50 text-teal-800'
+                      : 'border-accent-300 bg-accent-50 text-slate-900'
                   }`}
                 >
                   {lunas(d) ? 'Lunas' : `Dibayar ${rupiah(d.dibayar ?? 0)}`}
@@ -381,22 +461,20 @@ export default function HutangPiutang() {
                         setJumlahBayar('');
                         setErrorBayar('');
                       }}
-                      disabled={!online}
                     >
                       Bayar
                     </Button>
                   )}
                   {superadmin && (
                     <>
-                      <Button variant="ghost" ukuran="sm" onClick={() => bukaEdit(d)} disabled={!online}>
+                      <Button variant="ghost" ukuran="sm" onClick={() => bukaEdit(d)}>
                         Ubah
                       </Button>
                       <Button
                         variant="ghost"
                         ukuran="sm"
-                        className="text-red-700"
+                        className="!text-red-600 hover:!bg-red-50 hover:!text-red-700"
                         onClick={() => void hapus(d)}
-                        disabled={!online}
                       >
                         Hapus
                       </Button>
@@ -412,81 +490,82 @@ export default function HutangPiutang() {
         <div className="tabel-scroll hidden md:block">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-slate-100 text-left text-xs uppercase text-slate-500">
-                <th className="py-2 pr-3">Tipe</th>
-                <th className="py-2 pr-3">Pihak</th>
-                <th className="py-2 pr-3 text-right">Jumlah</th>
-                <th className="py-2 pr-3 text-right">Dibayar</th>
-                <th className="py-2 pr-3 text-right">Sisa</th>
-                <th className="py-2 pr-3">Jatuh tempo</th>
-                <th className="py-2 pr-3">Status</th>
-                <th className="py-2 text-right">Aksi</th>
+              <tr className="border-b border-slate-200 bg-slate-50/60 text-left text-[11px] uppercase tracking-wide text-slate-500">
+                <th className="px-3 py-2 font-semibold">Tipe</th>
+                <th className="px-3 py-2 font-semibold">Pihak</th>
+                <th className="px-3 py-2 text-right font-semibold">Jumlah</th>
+                <th className="px-3 py-2 text-right font-semibold">Dibayar</th>
+                <th className="px-3 py-2 text-right font-semibold">Sisa</th>
+                <th className="px-3 py-2 font-semibold">Jatuh tempo</th>
+                <th className="px-3 py-2 font-semibold">Status</th>
+                <th className="px-3 py-2 text-right font-semibold">Aksi</th>
               </tr>
             </thead>
             <tbody>
               {tampil.map((d) => (
-                <tr key={d.id} className="border-b border-slate-50">
-                  <td className="py-2 pr-3">
+                <tr key={d.id} className="border-b border-slate-100 last:border-0 hover:bg-slate-50/60">
+                  <td className="px-3 py-2">
                     <span
-                      className={`rounded-full px-2 py-0.5 text-xs ${
-                        d.tipe === 'piutang' ? 'bg-sky-50 text-sky-700' : 'bg-amber-50 text-amber-800'
+                      className={`rounded-full border px-1.5 py-0.5 text-[10px] font-medium ${
+                        d.tipe === 'piutang'
+                          ? 'border-teal-200 bg-teal-50 text-teal-800'
+                          : 'border-accent-300 bg-accent-50 text-slate-900'
                       }`}
                     >
                       {d.tipe === 'piutang' ? 'Piutang' : 'Hutang'}
                     </span>
                   </td>
-                  <td className="py-2 pr-3">
-                    <p className="font-medium">{d.pihak}</p>
-                    {d.keterangan && <p className="text-xs text-slate-500">{d.keterangan}</p>}
+                  <td className="px-3 py-2">
+                    <p className="font-medium text-slate-800">{d.pihak}</p>
+                    {d.keterangan && <p className="text-[11px] text-slate-500">{d.keterangan}</p>}
                   </td>
-                  <td className="py-2 pr-3 text-right">{rupiah(d.jumlah)}</td>
-                  <td className="py-2 pr-3 text-right">{rupiah(d.dibayar ?? 0)}</td>
-                  <td className="py-2 pr-3 text-right font-medium">{rupiah(sisaDari(d))}</td>
-                  <td className="whitespace-nowrap py-2 pr-3">
+                  <td className="px-3 py-2 text-right tabular-nums">{rupiah(d.jumlah)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{rupiah(d.dibayar ?? 0)}</td>
+                  <td className="px-3 py-2 text-right font-semibold tabular-nums text-slate-900">{rupiah(sisaDari(d))}</td>
+                  <td className="whitespace-nowrap px-3 py-2 text-xs tabular-nums">
                     {d.jatuh_tempo ? (
-                      <span className={!lunas(d) && d.jatuh_tempo < tanggalLokal() ? 'font-semibold text-red-700' : ''}>
+                      <span className={!lunas(d) && d.jatuh_tempo < tanggalLokal() ? 'font-semibold text-slate-900' : 'text-slate-600'}>
                         {formatTanggal(d.jatuh_tempo)}
                       </span>
                     ) : (
-                      '-'
+                      <span className="text-slate-400">-</span>
                     )}
                   </td>
-                  <td className="py-2 pr-3">
+                  <td className="px-3 py-2">
                     <span
-                      className={`rounded-full px-2 py-0.5 text-xs ${
-                        lunas(d) ? 'bg-teal-50 text-teal-700' : 'bg-amber-100 text-amber-800'
+                      className={`rounded-full border px-1.5 py-0.5 text-[10px] font-medium ${
+                        lunas(d)
+                          ? 'border-teal-200 bg-teal-50 text-teal-800'
+                          : 'border-accent-300 bg-accent-50 text-slate-900'
                       }`}
                     >
                       {lunas(d) ? 'Lunas' : 'Belum lunas'}
                     </span>
                   </td>
-                  <td className="whitespace-nowrap py-2 text-right">
+                  <td className="whitespace-nowrap px-3 py-2 text-right">
                     {!lunas(d) && (
                       <Button
-                        variant="ghost"
+                        variant="secondary"
                         ukuran="sm"
-                        className="text-teal-700"
                         onClick={() => {
                           setBayar(d);
                           setJumlahBayar('');
                           setErrorBayar('');
                         }}
-                        disabled={!online}
                       >
                         Bayar
                       </Button>
                     )}
                     {superadmin && (
                       <>
-                        <Button variant="ghost" ukuran="sm" onClick={() => bukaEdit(d)} disabled={!online}>
+                        <Button variant="ghost" ukuran="sm" onClick={() => bukaEdit(d)}>
                           Ubah
                         </Button>
                         <Button
                           variant="ghost"
                           ukuran="sm"
-                          className="text-red-700"
+                          className="!text-red-600 hover:!bg-red-50 hover:!text-red-700"
                           onClick={() => void hapus(d)}
-                          disabled={!online}
                         >
                           Hapus
                         </Button>
@@ -565,12 +644,12 @@ export default function HutangPiutang() {
       <Modal open={!!bayar} title="Catat Pembayaran" onClose={() => setBayar(null)} width="max-w-md">
         {bayar && (
           <form onSubmit={simpanBayar} className="space-y-3">
-            <div className="rounded-md bg-slate-50 px-3 py-2 text-sm">
-              <p className="font-medium">{bayar.pihak}</p>
-              <p className="text-xs text-slate-500">
+            <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm">
+              <p className="font-medium text-slate-800">{bayar.pihak}</p>
+              <p className="text-[11px] text-slate-500">
                 {bayar.tipe === 'piutang' ? 'Piutang' : 'Hutang'} · jumlah {rupiah(bayar.jumlah)}
               </p>
-              <p className="text-xs text-slate-500">
+              <p className="text-[11px] text-slate-500">
                 Sudah dibayar {rupiah(bayar.dibayar ?? 0)} · sisa {rupiah(sisaDari(bayar))}
               </p>
             </div>
