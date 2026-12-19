@@ -1,5 +1,6 @@
-import { OFFLINE_SEED_VERSION } from '../data/seedMeta';
+import { OFFLINE_SEED_VERSION, PENANDA_TAMBAHAN_STOK, TAMBAHAN_STOK } from '../data/seedMeta';
 import { db } from '../db';
+import { barisStok } from './stock';
 
 const TABEL_BACKUP = [
   'categories',
@@ -89,6 +90,28 @@ export async function pulihkanPaketBackup(paket: unknown): Promise<void> {
       await db.table(nama).clear();
       const isi = Array.isArray(tables[nama]) ? tables[nama] : [];
       if (isi.length) await db.table(nama).bulkPut(isi);
+    }
+    // Backup lama belum berisi bonus stok 1000: tambahkan sekali agar hasil restore
+    // setara dengan perangkat yang sudah diperbarui. Backup baru sudah membawa penandanya.
+    const settingLama = (tables.settings ?? []) as { key?: string; value?: string }[];
+    const sudahBonus = settingLama.some((s) => s.key === PENANDA_TAMBAHAN_STOK && s.value === '1');
+    if (!sudahBonus) {
+      const produk = new Map((await db.products.toArray()).map((p) => [p.id, p]));
+      const stok = await db.cachedStock.toArray();
+      if (stok.length) {
+        await db.cachedStock.bulkPut(
+          stok.map((row) => {
+            const p = produk.get(row.product_id);
+            if (!p) return { ...row, stok_base: row.stok_base + TAMBAHAN_STOK };
+            return barisStok(
+              p,
+              row.stok_base + TAMBAHAN_STOK,
+              (p.units ?? []).map((u) => ({ unit_id: u.unit_id, unit_name: u.unit_name, isi: u.isi })),
+            );
+          }),
+        );
+      }
+      await db.settings.put({ key: PENANDA_TAMBAHAN_STOK, value: '1' });
     }
     // Backup sudah berisi master + stok lengkap: tandai versi terbaru agar restore tidak
     // memicu migrasi stok seed di atas data hasil restore.

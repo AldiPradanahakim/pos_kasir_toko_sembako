@@ -1,8 +1,19 @@
 import { alamatServer } from '../api';
 import type { Product, ProductAlias, ProductUnit } from '../types';
+import { kompresFotoNota } from './kompresFotoNota';
 import { diAplikasiNative } from './native';
 import { normalSatuan, tebakProduk } from './ocrParse.ts';
 import { pilihSatuan, type BarisNotaKasir } from './notaKasir.ts';
+export type TahapScanNotaAi = 'kompres' | 'unggah' | 'tunggu';
+export type ProgresScanNotaAi = { tahap: TahapScanNotaAi; persen?: number };
+export type OpsiScanNotaAi = {
+  /** Dipanggil saat tahap proses berubah; persen hanya diisi saat upload. */
+  onProgres?: (progres: ProgresScanNotaAi) => void;
+  /** Batalkan kompresi/upload/menunggu jawaban AI. */
+  signal?: AbortSignal;
+  /** Batas waktu upload + menunggu Gemini (di luar kompresi foto). */
+  timeoutMs?: number;
+};
 
 /** Bentuk satu baris JSON dari POST /api/scan-nota (Gemini). */
 export type HasilScanNotaAi = {
@@ -53,8 +64,109 @@ function rapikanHasil(data: unknown): HasilScanNotaAi[] {
   return hasil;
 }
 
+/**
+ * Unggah FormData lewat XHR supaya progres upload nyata bisa ditampilkan dan request
+ * benar-benar dibatalkan saat kasir menekan Batalkan. XHR dipakai, bukan fetch, karena
+ * fetch tidak memberi progres unggahan.
+ */
+function unggahScanNota(
+  url: string,
+  form: FormData,
+  opsi: { onProgres?: (p: ProgresScanNotaAi) => void; signal?: AbortSignal; timeoutMs: number },
+): Promise<{ status: number; data: unknown }> {
+  const { promise, resolve, reject } = Promise.withResolvers<{ status: number; data: unknown }>();
+  const xhr = new XMLHttpRequest();
+  let selesai = false;
+  let waktuHabis = false;
+  let timer: number | undefined;
+
+  const bersihkan = () => {
+    clearTimeout(timer);
+    opsi.signal?.removeEventListener('abort', saatBatal);
+  };
+  const sukses = (hasil: { status: number; data: unknown }) => {
+    if (selesai) return;
+    selesai = true;
+    bersihkan();
+    resolve(hasil);
+  };
+  const gagal = (err: Error) => {
+    if (selesai) return;
+    selesai = true;
+    bersihkan();
+    reject(err);
+  };
+  const saatBatal = () => xhr.abort();
+
+  xhr.open('POST', url);
+  xhr.responseType = 'text';
+
+  xhr.upload.onprogress = (e) => {
+    if (selesai || !e.lengthComputable || e.total <= 0) return;
+    const persen = Math.min(100, Math.round((e.loaded / e.total) * 100));
+    opsi.onProgres?.(persen >= 100 ? { tahap: 'tunggu' } : { tahap: 'unggah', persen });
+  };
+  xhr.upload.onload = () => {
+    if (!selesai) opsi.onProgres?.({ tahap: 'tunggu' });
+  };
+
+  xhr.onload = () => {
+    let data: unknown = null;
+    try {
+      data = xhr.responseText ? JSON.parse(xhr.responseText) : null;
+    } catch {
+      /* balasan bukan JSON; status HTTP tetap dipakai di bawah */
+    }
+    sukses({ status: xhr.status, data });
+  };
+  xhr.onerror = () =>
+    gagal(
+      new Error(
+        'Tidak dapat terhubung ke server Scan Nota AI. Periksa koneksi ke server lalu coba lagi, atau input barang manual.',
+      ),
+    );
+  xhr.onabort = () => {
+    if (waktuHabis) {
+      gagal(new Error('Scan Nota AI terlalu lama merespons. Coba lagi atau input barang manual.'));
+    } else {
+      gagal(new Error('Scan Nota AI dibatalkan.'));
+    }
+  };
+
+  if (opsi.signal) {
+    if (opsi.signal.aborted) {
+      gagal(new Error('Scan Nota AI dibatalkan.'));
+      return promise;
+    }
+    opsi.signal.addEventListener('abort', saatBatal, { once: true });
+  }
+
+  // Timeout hanya mencakup upload + menunggu jawaban AI; kompresi di perangkat tidak dihitung.
+  timer = globalThis.setTimeout(() => {
+    waktuHabis = true;
+    xhr.abort();
+  }, opsi.timeoutMs);
+
+  try {
+    xhr.send(form);
+  } catch {
+    gagal(
+      new Error(
+        'Tidak dapat terhubung ke server Scan Nota AI. Periksa koneksi server lalu coba lagi, atau input barang manual.',
+      ),
+    );
+  }
+  return promise;
+}
+
 /** Kirim foto nota ke backend Gemini. Melempar Error berpesan jelas saat offline/gagal. */
-export async function kirimScanNotaAi(file: File, timeoutMs = 65_000): Promise<HasilScanNotaAi[]> {
+export async function kirimScanNotaAi(
+  file: File,
+  opsi: OpsiScanNotaAi = {},
+): Promise<HasilScanNotaAi[]> {
+  const { onProgres, signal, timeoutMs = 80_000 } = opsi;
+
+  if (signal?.aborted) throw new Error('Scan Nota AI dibatalkan.');
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     throw new Error(
       'Perangkat sedang offline. Scan Nota AI butuh koneksi internet; gunakan tab Offline atau input barang manual.',
@@ -68,35 +180,29 @@ export async function kirimScanNotaAi(file: File, timeoutMs = 65_000): Promise<H
     );
   }
 
-  const form = new FormData();
-  form.append('nota', file, file.name || 'nota.jpg');
-
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-  let res: Response;
+  // Foto kamera HP (3-10 MB) dipampatkan dulu agar upload lewat Tailscale/data seluler cepat.
+  onProgres?.({ tahap: 'kompres' });
+  let berkas = file;
   try {
-    res = await fetch(alamatScanNota(base), { method: 'POST', body: form, signal: ctrl.signal });
-  } catch (err) {
-    if (err instanceof Error && err.name === 'AbortError') {
-      throw new Error('Scan Nota AI terlalu lama merespons. Coba lagi atau input barang manual.');
-    }
-    throw new Error(
-      'Tidak dapat terhubung ke server Scan Nota AI. Periksa koneksi ke server lalu coba lagi, atau input barang manual.',
-    );
-  } finally {
-    clearTimeout(timer);
-  }
-
-  let data: unknown = null;
-  try {
-    data = await res.json();
+    berkas = await kompresFotoNota(file);
   } catch {
-    /* balasan bukan JSON; ditangani lewat status di bawah */
+    berkas = file;
   }
+  if (signal?.aborted) throw new Error('Scan Nota AI dibatalkan.');
 
-  if (!res.ok) {
+  const form = new FormData();
+  form.append('nota', berkas, berkas.name || 'nota.jpg');
+  onProgres?.({ tahap: 'unggah', persen: 0 });
+
+  const { status, data } = await unggahScanNota(alamatScanNota(base), form, {
+    onProgres,
+    signal,
+    timeoutMs,
+  });
+
+  if (status < 200 || status >= 300) {
     const pesanServer = ambilPesanError(data);
-    throw new Error(pesanServer || `Scan Nota AI gagal (HTTP ${res.status}). Coba lagi atau input manual.`);
+    throw new Error(pesanServer || `Scan Nota AI gagal (HTTP ${status}). Coba lagi atau input manual.`);
   }
 
   return rapikanHasil(data);

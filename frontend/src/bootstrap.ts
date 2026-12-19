@@ -1,5 +1,10 @@
 import seed from './data/seed.json';
-import { OFFLINE_SEED_VERSION, SEED_SOURCE } from './data/seedMeta';
+import {
+  OFFLINE_SEED_VERSION,
+  PENANDA_TAMBAHAN_STOK,
+  SEED_SOURCE,
+  TAMBAHAN_STOK,
+} from './data/seedMeta';
 import { db } from './db';
 import type { Category, Product, Unit } from './types';
 import { barisStok } from './lib/stock';
@@ -62,6 +67,8 @@ async function pastikanSuperadminAktif(): Promise<void> {
 async function perbaruiMasterDanStok(data: SeedFile): Promise<void> {
   const products = siapkanProduk(data);
   const stokBaru = petaStok(data);
+  const penandaBonus = await db.settings.get(PENANDA_TAMBAHAN_STOK);
+  const bonusBelumDiberikan = penandaBonus?.value !== '1';
 
   await db.transaction(
     'rw',
@@ -103,14 +110,25 @@ async function perbaruiMasterDanStok(data: SeedFile): Promise<void> {
 
       const stokLama = new Map((await db.cachedStock.toArray()).map((r) => [r.product_id, r.stok_base]));
       const semuaProduk = await db.products.toArray();
-      const cachedStock = semuaProduk.map((p) =>
-        barisStok(
+      const cachedStock = semuaProduk.map((p) => {
+        const lama = stokLama.get(p.id);
+        // Perangkat lama: pertahankan stok berjalan (termasuk hasil penjualan) lalu tambah
+        // bonus satu kali. Produk baru yang belum punya baris memakai stok seed apa adanya.
+        const stok = lama === undefined
+          ? (stokBaru.get(p.id) ?? 0)
+          : bonusBelumDiberikan
+            ? lama + TAMBAHAN_STOK
+            : lama;
+        return barisStok(
           p,
-          stokBaru.has(p.id) ? (stokBaru.get(p.id) as number) : (stokLama.get(p.id) ?? 0),
+          stok,
           (p.units ?? []).map((u) => ({ unit_id: u.unit_id, unit_name: u.unit_name, isi: u.isi })),
-        ),
-      );
+        );
+      });
       await db.cachedStock.bulkPut(cachedStock);
+      if (bonusBelumDiberikan) {
+        await db.settings.put({ key: PENANDA_TAMBAHAN_STOK, value: '1' });
+      }
       await db.settings.put({ key: 'offline_seed', value: OFFLINE_SEED_VERSION });
       await db.settings.put({ key: 'seed_source', value: SEED_SOURCE });
     },
@@ -161,6 +179,7 @@ export async function bootstrapLokal(): Promise<void> {
       { key: 'telepon', value: '' },
       { key: 'offline_seed', value: OFFLINE_SEED_VERSION },
       { key: 'seed_source', value: SEED_SOURCE },
+      { key: PENANDA_TAMBAHAN_STOK, value: '1' },
     ]);
   });
 
@@ -213,6 +232,7 @@ export async function resetDataLokal(): Promise<void> {
       { key: 'telepon', value: '' },
       { key: 'offline_seed', value: OFFLINE_SEED_VERSION },
       { key: 'seed_source', value: SEED_SOURCE },
+      { key: PENANDA_TAMBAHAN_STOK, value: '1' },
     ]);
   });
   try {

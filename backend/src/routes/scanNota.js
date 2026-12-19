@@ -6,11 +6,13 @@ import { ApiError } from '../lib.js';
 
 const router = express.Router();
 
-const MODEL_DIMINTA = 'gemini-2.5-flash';
-const MODEL_CADANGAN = 'gemini-3.5-flash-lite';
+const MODEL_DIMINTA = 'gemini-3.5-flash-lite';
+const MODEL_CADANGAN = 'gemini-3.1-flash-lite';
 const MAKS_UKURAN_GAMBAR = 10 * 1024 * 1024;
 const MAKS_BARIS = 200;
-const TIMEOUT_AI_MS = 60_000;
+// Harus lebih pendek dari timeout frontend (90 dtk) supaya klien selalu menerima alasan
+// yang jelas, bukan abort upload tanpa jawaban.
+const TIMEOUT_AI_MS = 45_000;
 
 const MIME_GAMBAR = new Set([
   'image/jpeg',
@@ -102,40 +104,17 @@ export function bersihkanCatatanScanNota() {
   catatanScan.clear();
 }
 
-/** Daftar produk aktif + satuan yang boleh dipakai AI untuk mencocokkan nama barang. */
+/** Daftar produk aktif yang boleh dipakai AI untuk mencocokkan nama barang. */
 async function ambilKatalogProduk() {
-  const { rows } = await q(
-    `SELECT p.id, p.name, u.name AS unit_name, u.inisial
-       FROM products p
-       LEFT JOIN product_units pu ON pu.product_id = p.id
-       LEFT JOIN units u ON u.id = pu.unit_id
-      WHERE p.is_active = true
-      ORDER BY p.name, pu.isi DESC, u.name`,
-  );
-  const peta = new Map();
-  for (const r of rows) {
-    let p = peta.get(r.id);
-    if (!p) {
-      p = { id: r.id, name: r.name, units: [] };
-      peta.set(r.id, p);
-    }
-    if (r.unit_name && !p.units.some((u) => u.name === r.unit_name)) {
-      p.units.push({ name: r.unit_name, inisial: r.inisial });
-    }
-  }
-  return { produk: [...peta.values()], idValid: new Set(peta.keys()) };
+  const { rows } = await q('SELECT id, name FROM products WHERE is_active = true ORDER BY name');
+  const produk = rows.map((r) => ({ id: r.id, name: r.name }));
+  return { produk, idValid: new Set(produk.map((p) => p.id)) };
 }
 
+/** Format ringkas satu baris per produk: lebih sedikit token = AI lebih cepat menjawab. */
 function formatKatalog(produk) {
   if (!produk.length) return '(katalog produk kosong)';
-  return produk
-    .map((p) => {
-      const satuan = p.units
-        .map((u) => (u.inisial ? `${u.name} (${u.inisial})` : u.name))
-        .join(', ');
-      return `${p.id}: ${p.name}${satuan ? ` [${satuan}]` : ''}`;
-    })
-    .join('\n');
+  return produk.map((p) => `${p.id}|${p.name}`).join('\n');
 }
 
 const INSTRUKSI = `Kamu adalah pembaca nota belanja tulisan tangan untuk toko grosir di Indonesia.
@@ -182,6 +161,12 @@ function galatModelTidakAda(err) {
   return status === 404 || /NOT_FOUND|no longer available/i.test(String(err?.message || ''));
 }
 
+/** Model sedang kelebihan beban (503/UNAVAILABLE): coba model cadangan, jangan diingat. */
+function galatModelSibuk(err) {
+  const status = Number(err?.status);
+  return status === 503 || /UNAVAILABLE|high demand|overloaded/i.test(String(err?.message || ''));
+}
+
 function daftarModel() {
   const utama = modelDiminta();
   if (modelTidakTersedia.has(utama)) {
@@ -190,26 +175,50 @@ function daftarModel() {
   return utama === MODEL_CADANGAN ? [utama] : [utama, MODEL_CADANGAN];
 }
 
-async function panggilGemini(ai, model, mimeType, dataGambar, teksPrompt) {
-  return ai.models.generateContent({
-    model,
-    contents: [
-      {
-        role: 'user',
-        parts: [
-          { inlineData: { mimeType, data: dataGambar } },
-          { text: teksPrompt },
-        ],
+async function panggilGemini(ai, model, mimeType, dataGambar, teksPrompt, signal) {
+  const ctrl = new AbortController();
+  let waktuHabis = false;
+  const timer = setTimeout(() => {
+    waktuHabis = true;
+    ctrl.abort();
+  }, TIMEOUT_AI_MS);
+  const saatBatal = () => ctrl.abort();
+  if (signal) {
+    if (signal.aborted) ctrl.abort();
+    else signal.addEventListener('abort', saatBatal, { once: true });
+  }
+  try {
+    return await ai.models.generateContent({
+      model,
+      contents: [
+        {
+          role: 'user',
+          parts: [
+            { inlineData: { mimeType, data: dataGambar } },
+            { text: teksPrompt },
+          ],
+        },
+      ],
+      config: {
+        systemInstruction: INSTRUKSI,
+        responseMimeType: 'application/json',
+        responseSchema: SKEMA_RESPONS,
+        temperature: 0,
+        abortSignal: ctrl.signal,
       },
-    ],
-    config: {
-      systemInstruction: INSTRUKSI,
-      responseMimeType: 'application/json',
-      responseSchema: SKEMA_RESPONS,
-      temperature: 0,
-      abortSignal: AbortSignal.timeout(TIMEOUT_AI_MS),
-    },
-  });
+    });
+  } catch (err) {
+    if (waktuHabis) {
+      const habis = new Error('AI terlalu lama merespons.');
+      habis.name = 'TimeoutError';
+      habis.status = 504;
+      throw habis;
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', saatBatal);
+  }
 }
 
 const SKEMA_RESPONS = {
@@ -277,28 +286,49 @@ router.post('/scan-nota', rateLimitScanNota, terimaFotoNota, async (req, res) =>
     : 'image/jpeg';
 
   const ai = new GoogleGenAI({ apiKey });
-  const teksPrompt = `KATALOG PRODUK (id: nama [satuan]):\n${formatKatalog(produk)}\n\nBaca nota pada gambar dan kembalikan daftar barang sesuai skema.`;
+  const teksPrompt = `KATALOG PRODUK (format id|nama):\n${formatKatalog(produk)}\n\nBaca nota pada gambar dan kembalikan daftar barang sesuai skema.`;
   const dataGambar = req.file.buffer.toString('base64');
 
-  // gemini-2.5-flash bisa menjawab 404 untuk kunci API yang lebih baru; coba model
-  // cadangan sekali, lalu ingat hasilnya agar permintaan berikutnya tidak membuang waktu.
+  // Klien menutup/membatalkan unggahan: hentikan panggilan Gemini agar kuota tidak
+  // terbuang untuk jawaban yang tidak akan pernah dibaca.
+  const batalKlien = new AbortController();
+  let klienBatal = false;
+  const tandaiBatal = () => {
+    if (klienBatal) return;
+    klienBatal = true;
+    batalKlien.abort();
+  };
+  req.on('aborted', tandaiBatal);
+  res.on('close', () => {
+    if (!res.writableEnded) tandaiBatal();
+  });
+
+  // Model yang dikonfigurasi bisa menjawab 404 untuk kunci API baru; coba model cadangan
+  // sekali, lalu ingat hasilnya agar permintaan berikutnya tidak membuang waktu.
   let respons = null;
   let errTerakhir = null;
   for (const model of daftarModel()) {
     try {
-      respons = await panggilGemini(ai, model, mimeType, dataGambar, teksPrompt);
+      respons = await panggilGemini(ai, model, mimeType, dataGambar, teksPrompt, batalKlien.signal);
       errTerakhir = null;
       break;
     } catch (err) {
+      if (klienBatal) return;
       errTerakhir = err;
       if (galatModelTidakAda(err)) {
         modelTidakTersedia.add(model);
         console.warn(`[scan-nota] model ${model} tidak tersedia untuk kunci API ini, mencoba ${MODEL_CADANGAN}`);
         continue;
       }
+      if (galatModelSibuk(err) && model !== daftarModel().at(-1)) {
+        console.warn(`[scan-nota] model ${model} sedang sibuk, mencoba model cadangan`);
+        continue;
+      }
       break;
     }
   }
+
+  if (klienBatal) return;
 
   if (!respons) {
     const err = errTerakhir;
@@ -307,13 +337,16 @@ router.post('/scan-nota', rateLimitScanNota, terimaFotoNota, async (req, res) =>
     if (status === 429) {
       throw new ApiError(429, 'Kuota Gemini sedang penuh. Coba lagi nanti atau input barang secara manual.');
     }
+    if (status === 503 || galatModelSibuk(err)) {
+      throw new ApiError(503, 'Layanan AI sedang sibuk. Coba lagi beberapa saat atau input barang secara manual.');
+    }
     if (status === 404) {
       throw new ApiError(502, 'Model Gemini tidak tersedia untuk kunci API ini. Periksa GEMINI_MODEL di server.');
     }
     if (status === 400 || status === 401 || status === 403) {
       throw new ApiError(502, 'Akses Gemini ditolak. Periksa GEMINI_API_KEY di server.');
     }
-    if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
+    if (status === 504 || err?.name === 'TimeoutError' || err?.name === 'AbortError') {
       throw new ApiError(504, 'AI terlalu lama merespons. Coba lagi atau input barang secara manual.');
     }
     throw new ApiError(502, 'Gagal membaca nota dengan AI. Periksa koneksi internet server lalu coba lagi.');
@@ -326,6 +359,7 @@ router.post('/scan-nota', rateLimitScanNota, terimaFotoNota, async (req, res) =>
     teks = undefined;
   }
 
+  if (klienBatal) return;
   res.json(normalisasiHasil(teks, idValid));
 });
 

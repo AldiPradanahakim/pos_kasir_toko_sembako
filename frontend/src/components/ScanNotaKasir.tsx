@@ -13,7 +13,7 @@ import {
 } from '../lib/notaKasir';
 import { bacaTeks, labelProgres, type Progres } from '../lib/ocr';
 import { parseStruk } from '../lib/ocrParse';
-import { barisDariHasilAi, kirimScanNotaAi } from '../lib/scanNotaAi';
+import { barisDariHasilAi, kirimScanNotaAi, type ProgresScanNotaAi } from '../lib/scanNotaAi';
 import type { Product, ProductAlias, Unit } from '../types';
 import CariSelect from './CariSelect';
 import { Alert, Button, Input, Kosong, Label, Modal, Select, Tabs, Textarea } from './ui';
@@ -37,6 +37,16 @@ function berkasGambar(f: File): boolean {
 
 const PESAN_BUKAN_GAMBAR =
   'Berkas harus berupa gambar (foto atau tangkapan layar .jpg/.png/.webp/.heic). PDF, teks, atau dokumen lain tidak didukung.';
+
+function labelProgresAi(progres: ProgresScanNotaAi, detik: number): string {
+  if (progres.tahap === 'kompres') return 'Memampatkan foto…';
+  if (progres.tahap === 'unggah') {
+    return progres.persen !== undefined
+      ? `Mengunggah foto ke server… ${progres.persen}%`
+      : 'Mengunggah foto ke server…';
+  }
+  return `AI membaca nota tulisan tangan…${detik > 0 ? ` (${detik} dtk)` : ''}`;
+}
 
 /**
  * Scan nota daftar belanja pelanggan di layar kasir.
@@ -72,6 +82,8 @@ export default function ScanNotaKasir({
   const [menyeret, setMenyeret] = useState(false);
   const [memproses, setMemproses] = useState(false);
   const [memprosesAi, setMemprosesAi] = useState(false);
+  const [progresAi, setProgresAi] = useState<ProgresScanNotaAi>({ tahap: 'kompres' });
+  const [detikAi, setDetikAi] = useState(0);
   const [progres, setProgres] = useState<Progres | null>(null);
   const [teks, setTeks] = useState('');
   const [teksManual, setTeksManual] = useState('');
@@ -87,6 +99,8 @@ export default function ScanNotaKasir({
   const kunciRef = useRef(0);
   /** Nomor permintaan AI terakhir: balasan lama dibuang bila modal ditutup/ganti mode. */
   const aiReqRef = useRef(0);
+  /** Pengendali permintaan AI yang sedang berjalan, untuk tombol Batalkan. */
+  const aiAbortRef = useRef<AbortController | null>(null);
 
   const produkById = useMemo(() => new Map(produk.map((p) => [p.id, p])), [produk]);
   const opsiProduk = useMemo(
@@ -110,6 +124,13 @@ export default function ScanNotaKasir({
     };
   }, [open]);
 
+  // Penghitung detik selama AI bekerja supaya kasir tahu proses masih berjalan.
+  useEffect(() => {
+    if (!memprosesAi) return;
+    const timer = globalThis.setInterval(() => setDetikAi((d) => d + 1), 1000);
+    return () => globalThis.clearInterval(timer);
+  }, [memprosesAi]);
+
   useEffect(() => {
     if (!berkas) {
       setPratinjau('');
@@ -124,6 +145,8 @@ export default function ScanNotaKasir({
   // tidak tercampur, dan abaikan balasan AI yang masih dalam perjalanan.
   useEffect(() => {
     aiReqRef.current += 1;
+    aiAbortRef.current?.abort();
+    aiAbortRef.current = null;
     setMode(awalMode);
     setServerAi(alamatServer());
     setErrorServerAi('');
@@ -134,6 +157,8 @@ export default function ScanNotaKasir({
     setBaris([]);
     setError('');
     setProgres(null);
+    setProgresAi({ tahap: 'kompres' });
+    setDetikAi(0);
     setMemproses(false);
     setMemprosesAi(false);
   }, [open, awalMode]);
@@ -141,6 +166,8 @@ export default function ScanNotaKasir({
   function gantiMode(m: ModeScanNota) {
     if (m === mode) return;
     aiReqRef.current += 1;
+    aiAbortRef.current?.abort();
+    aiAbortRef.current = null;
     setMode(m);
     setBerkas(null);
     setTeks('');
@@ -148,8 +175,14 @@ export default function ScanNotaKasir({
     setBaris([]);
     setError('');
     setProgres(null);
+    setProgresAi({ tahap: 'kompres' });
+    setDetikAi(0);
     setMemproses(false);
     setMemprosesAi(false);
+  }
+
+  function batalkanAi() {
+    aiAbortRef.current?.abort();
   }
 
   function simpanServerAi() {
@@ -178,7 +211,7 @@ export default function ScanNotaKasir({
 
   /** Pilih foto untuk mode AI: langsung unggah ke /api/scan-nota tanpa disimpan ke database. */
   async function pilihBerkasAi(f: File | null | undefined) {
-    if (!f) return;
+    if (!f || memprosesAi) return;
     if (!berkasGambar(f)) {
       setError(PESAN_BUKAN_GAMBAR);
       return;
@@ -197,15 +230,25 @@ export default function ScanNotaKasir({
       }
     }
     const reqId = ++aiReqRef.current;
+    aiAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    aiAbortRef.current = ctrl;
     setError('');
     setBerkas(f);
     setTeks('');
     setPernahBaca(false);
     setBaris([]);
     setProgres(null);
+    setProgresAi({ tahap: 'kompres' });
+    setDetikAi(0);
     setMemprosesAi(true);
     try {
-      const hasilAi = await kirimScanNotaAi(f);
+      const hasilAi = await kirimScanNotaAi(f, {
+        signal: ctrl.signal,
+        onProgres: (p) => {
+          if (aiReqRef.current === reqId) setProgresAi(p);
+        },
+      });
       if (aiReqRef.current !== reqId) return;
       const { baris: hasil, kunciBerikut } = barisDariHasilAi(hasilAi, produk, alias, kunciRef.current);
       kunciRef.current = kunciBerikut;
@@ -217,7 +260,11 @@ export default function ScanNotaKasir({
       setPernahBaca(false);
       setBaris([]);
     } finally {
-      if (aiReqRef.current === reqId) setMemprosesAi(false);
+      if (aiReqRef.current === reqId) {
+        setMemprosesAi(false);
+        setDetikAi(0);
+        aiAbortRef.current = null;
+      }
     }
   }
 
@@ -532,13 +579,42 @@ export default function ScanNotaKasir({
             {memprosesAi && (
               <div
                 role="status"
-                className="flex items-center gap-2 rounded-md border border-teal-200 bg-teal-50 px-3 py-2 text-sm text-teal-900"
+                className="space-y-2 rounded-md border border-teal-200 bg-teal-50 px-3 py-2 text-sm text-teal-900"
               >
-                <span
-                  className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-teal-700 border-t-transparent"
-                  aria-hidden="true"
-                />
-                AI sedang membaca nota tulisan tangan…
+                <div className="flex items-center gap-2">
+                  <span
+                    className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-teal-700 border-t-transparent"
+                    aria-hidden="true"
+                  />
+                  <span className="min-w-0 flex-1">{labelProgresAi(progresAi, detikAi)}</span>
+                  <Button
+                    variant="secondary"
+                    ukuran="sm"
+                    onClick={batalkanAi}
+                    aria-label="Batalkan scan nota AI"
+                  >
+                    Batalkan
+                  </Button>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-teal-100">
+                  <div
+                    className={`h-full rounded-full bg-teal-700 transition-all ${
+                      progresAi.tahap === 'tunggu' ? 'w-1/2 animate-pulse' : ''
+                    }`}
+                    style={
+                      progresAi.tahap === 'unggah'
+                        ? { width: `${progresAi.persen ?? 10}%` }
+                        : undefined
+                    }
+                  />
+                </div>
+                <p className="text-[11px] text-teal-800">
+                  {progresAi.tahap === 'kompres'
+                    ? 'Foto dikecilkan dulu agar unggahan cepat.'
+                    : progresAi.tahap === 'unggah'
+                      ? 'Mengirim foto ke server.'
+                      : 'Foto sudah diterima server; menunggu AI selesai membaca.'}
+                </p>
               </div>
             )}
 
