@@ -44,6 +44,11 @@ services:
       TOKEN_TTL_HOURS: "720"
       LOGIN_MAKS_GAGAL: "10"
       LOGIN_JENDELA_MENIT: "15"
+      # Scan Nota (AI) memakai Gemini. Isi lewat root .env atau --env-file backend/.env;
+      # kosong = endpoint /api/scan-nota menjawab 503 dan input manual tetap jalan.
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      SCAN_NOTA_MAKS_PER_MENIT: ${SCAN_NOTA_MAKS_PER_MENIT:-10}
       # HOST sengaja tidak diset: server.js default 0.0.0.0, wajib agar trafik dari luar container masuk.
     ports:
       # "host:container". 8080 di host dipakai karena port 3000 kemungkinan sedang dipakai

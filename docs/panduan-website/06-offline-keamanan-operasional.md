@@ -171,9 +171,19 @@ Root:
 Docker:
 
 ```
-docker compose up -d --build      # db + app (app di http://localhost:8080)
+# Scan Nota (AI): teruskan GEMINI_API_KEY dari backend/.env
+docker compose --env-file backend/.env up -d --build
+# atau: isi GEMINI_API_KEY di root .env lalu: docker compose up -d --build
+# app di http://localhost:8080
 docker compose logs -f app
 docker compose down               # data tetap di volume pgdata
+```
+
+Pada volume database baru, jalankan sekali dari host:
+```
+docker compose exec app node scripts/migrate.js
+docker compose exec app node scripts/seed.js
+docker compose exec app node scripts/seed-produk.js
 ```
 
 ---

@@ -92,6 +92,28 @@ npm run build      # hasil di frontend/dist
 
 Skrip di root (`package.json`) masih memanggil backend lama; untuk penggunaan offline cukup jalankan perintah di folder `frontend`.
 
+## Menjalankan dengan Docker (Opsional, untuk Scan Nota AI)
+
+Data kasir tetap lokal di browser/APK. Container ini berguna untuk menjalankan backend
+`POST /api/scan-nota` (Express + PostgreSQL + Gemini) sekaligus menyajikan website di satu origin:
+`http://localhost:8080`.
+
+```powershell
+# Teruskan GEMINI_API_KEY dari backend/.env (atau isi GEMINI_API_KEY di root .env)
+docker compose --env-file backend/.env up -d --build
+docker compose logs -f app
+```
+
+Untuk volume database baru, siapkan tabel dan katalog produk sekali:
+
+```powershell
+docker compose exec app node scripts/migrate.js
+docker compose exec app node scripts/seed.js
+docker compose exec app node scripts/seed-produk.js
+```
+
+Hentikan tanpa menghapus data: `docker compose down` (volume `pgdata` tetap ada).
+
 ## Build Android (APK)
 
 Prasyarat: **Node 20+**, **JDK 21**, **Android SDK platform 35 + build-tools 35**, dan `sdk.dir` yang benar di `mobile/android/local.properties`.
