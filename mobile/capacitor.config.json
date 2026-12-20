@@ -1,0 +1,16 @@
+{
+  "appId": "id.tokohakim.pos",
+  "appName": "Toko Hakim",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": true,
+    "backgroundColor": "#0F4A32",
+    "adjustMarginsForEdgeToEdge": "force"
+  },
+  "ios": {
+    "contentInset": "always"
+  }
+}

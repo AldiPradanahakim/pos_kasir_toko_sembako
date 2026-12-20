@@ -9,7 +9,7 @@ import { chromium } from 'playwright';
 const BASE = process.env.BASE_URL ?? 'http://127.0.0.1:3000';
 const LEBAR = [360, 390, 768, 1024];
 const HALAMAN = [
-  '/kasir', '/riwayat', '/stok', '/stok/scan', '/retur', '/hutang-piutang',
+  '/kasir', '/riwayat', '/stok', '/stok/scan', '/retur',
   '/pembelian', '/keuangan', '/produk', '/kategori', '/satuan', '/laporan',
   '/pengaturan', '/users',
 ];

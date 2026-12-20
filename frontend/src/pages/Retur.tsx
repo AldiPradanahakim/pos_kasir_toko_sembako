@@ -5,7 +5,6 @@ import CariSelect from '../components/CariSelect';
 import { Alert, Button, Card, Input, InputUang, Kosong, Label, Modal, Select, Stat } from '../components/ui';
 import { db } from '../db';
 import { formatTanggal, formatTanggalJam, parseUang, rupiah, tanggalLokal } from '../lib/format';
-import { useOnline } from '../lib/useOnline';
 import { useAuth } from '../store';
 import type { Product, Purchase, Sale } from '../types';
 
@@ -50,7 +49,6 @@ const labelTipe = (t: string): string => (t === 'pembelian' ? 'Retur pembelian' 
 export default function Retur() {
   /** Hapus retur membalik stok dan kas: koreksi pembukuan, jadi hanya superadmin. */
   const superadmin = useAuth((st) => st.user?.role) === 'superadmin';
-  const online = useOnline();
   const products = useLiveQuery(() => db.products.toArray(), [], [] as Product[]);
 
   const [dari, setDari] = useState(tanggalLokal());
@@ -93,8 +91,8 @@ export default function Retur() {
   }, [dari, sampai, filterTipe]);
 
   useEffect(() => {
-    if (online) void muat();
-  }, [muat, online]);
+    void muat();
+  }, [muat]);
 
   // Daftar dokumen sumber ikut berubah saat tipe retur diganti.
   useEffect(() => {
@@ -286,28 +284,35 @@ export default function Retur() {
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-lg font-semibold">Retur</h1>
-        <Button onClick={bukaTambah} disabled={!online}>
-          + Retur Baru
-        </Button>
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <div className="min-w-0">
+          <h1 className="text-lg font-semibold tracking-tight text-slate-900">Retur</h1>
+          <p className="mt-0.5 text-xs text-slate-600">Retur penjualan ke pelanggan atau retur barang ke supplier.</p>
+        </div>
+        <Button onClick={bukaTambah}>+ Retur Baru</Button>
       </div>
 
-      {!online && <Alert tone="info">Data retur hanya bisa dibuka dan diubah saat online.</Alert>}
       {error && <Alert>{error}</Alert>}
 
-      <Card title="Filter">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <div>
+      <Card
+        title={
+          <span className="flex items-center gap-2">
+            <span className="h-3.5 w-[3px] rounded-full bg-teal-700" />
+            Filter
+          </span>
+        }
+      >
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-2 xl:grid-cols-4 xl:items-end">
+          <div className="min-w-0">
             <Label>Dari tanggal</Label>
             <Input type="date" value={dari} onChange={(e) => setDari(e.target.value)} />
           </div>
-          <div>
+          <div className="min-w-0">
             <Label>Sampai tanggal</Label>
             <Input type="date" value={sampai} onChange={(e) => setSampai(e.target.value)} />
           </div>
-          <div>
+          <div className="min-w-0">
             <Label>Tipe</Label>
             <Select value={filterTipe} onChange={(e) => setFilterTipe(e.target.value)}>
               <option value="">Semua</option>
@@ -316,7 +321,7 @@ export default function Retur() {
             </Select>
           </div>
           <div className="flex items-end">
-            <Button className="w-full" onClick={() => void muat()} disabled={!online || memuat}>
+            <Button className="w-full" onClick={() => void muat()} disabled={memuat}>
               {memuat ? 'Memuat…' : 'Tampilkan'}
             </Button>
           </div>
@@ -327,36 +332,54 @@ export default function Retur() {
         <Stat
           label="Jumlah retur"
           nilai={rows.length.toLocaleString('id-ID')}
-          hint={`${jumlahPenjualan} penjualan · ${rows.length - jumlahPenjualan} pembelian`}
+          hint={`${rows.length - jumlahPenjualan} pembelian · ${jumlahPenjualan} penjualan`}
+          className="border-l-[3px] border-l-teal-700"
         />
-        <Stat label="Total nilai retur" nilai={rupiah(totalDaftar)} tone="kuning" />
+        <Stat
+          label="Total nilai retur"
+          nilai={rupiah(totalDaftar)}
+          tone="kuning"
+          className="border-l-[3px] border-l-accent-500"
+        />
       </div>
 
-      <Card title={`Daftar Retur (${rows.length})`}>
-        <p className="mb-3 text-xs text-slate-500">
-          Satu baris retur = satu barang. Retur penjualan menambah stok, retur pembelian mengurangi stok (diproses di
-          server).
-        </p>
-
-        <div className="mb-3">
+      <Card
+        padat
+        title={
+          <span className="flex items-center gap-2">
+            <span className="h-3.5 w-[3px] rounded-full bg-teal-700" />
+            Daftar Retur
+            <span className="rounded-full border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-slate-600">
+              {tampil.length}
+            </span>
+          </span>
+        }
+      >
+        <div className="border-b border-slate-100 px-3 py-2.5">
           <Input
             type="search"
             value={cari}
             onChange={(e) => setCari(e.target.value)}
             placeholder="Nama barang, alasan, kasir…"
             aria-label="Cari retur"
+            className="min-h-sentuh max-w-sm py-1.5 text-xs sm:text-sm"
           />
           {cari.trim() !== '' && (
-            <p className="mt-1 text-xs text-slate-600">
+            <p className="mt-1 text-[11px] text-slate-600">
               {tampil.length} dari {rows.length} retur cocok.
             </p>
           )}
         </div>
 
         {/* HP: kartu per retur. */}
-        <div className="space-y-2 md:hidden">
+        <div className="space-y-1.5 p-2.5 md:hidden">
           {tampil.map((r) => (
-            <div key={r.id} className="rounded-md border border-slate-200 p-3">
+            <div
+              key={r.id}
+              className={`min-w-0 rounded-md border border-slate-200 border-l-[3px] bg-white p-2.5 ${
+                r.tipe === 'pembelian' ? 'border-l-accent-500' : 'border-l-teal-700/70'
+              }`}
+            >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="truncate text-sm font-medium">{r.product_name ?? `#${r.product_id}`}</p>
@@ -369,16 +392,15 @@ export default function Retur() {
                   </p>
                   {r.alasan && <p className="mt-0.5 text-xs text-slate-500">{r.alasan}</p>}
                 </div>
-                <p className="shrink-0 text-sm font-semibold">{rupiah(r.jumlah)}</p>
+                <p className="shrink-0 text-sm font-semibold tabular-nums text-slate-900">{rupiah(r.jumlah)}</p>
               </div>
               {superadmin && (
                 <div className="mt-2 flex justify-end">
                   <Button
                     variant="ghost"
                     ukuran="sm"
-                    className="text-red-700"
+                    className="!text-red-600 hover:!bg-red-50 hover:!text-red-700"
                     onClick={() => void hapus(r)}
-                    disabled={!online}
                   >
                     Hapus
                   </Button>
@@ -392,49 +414,52 @@ export default function Retur() {
         <div className="tabel-scroll hidden md:block">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-slate-100 text-left text-xs uppercase text-slate-500">
-                <th className="py-2 pr-3">Tipe</th>
-                <th className="py-2 pr-3">Waktu</th>
-                <th className="py-2 pr-3">Barang</th>
-                <th className="py-2 pr-3 text-right">Qty</th>
-                <th className="py-2 pr-3 text-right">Jumlah</th>
-                <th className="py-2 pr-3">Alasan</th>
-                <th className="py-2 pr-3">Oleh</th>
-                <th className="py-2 text-right">Aksi</th>
+              <tr className="border-b border-slate-200 bg-slate-50/60 text-left text-[11px] uppercase tracking-wide text-slate-500">
+                <th className="px-3 py-2 font-semibold">Tipe</th>
+                <th className="px-3 py-2 font-semibold">Waktu</th>
+                <th className="px-3 py-2 font-semibold">Barang</th>
+                <th className="px-3 py-2 text-right font-semibold">Qty</th>
+                <th className="px-3 py-2 text-right font-semibold">Jumlah</th>
+                <th className="px-3 py-2 font-semibold">Alasan</th>
+                <th className="px-3 py-2 font-semibold">Oleh</th>
+                <th className="px-3 py-2 text-right font-semibold">Aksi</th>
               </tr>
             </thead>
             <tbody>
               {tampil.map((r) => (
-                <tr key={r.id} className="border-b border-slate-50">
-                  <td className="py-2 pr-3">
+                <tr key={r.id} className="border-b border-slate-100 last:border-0 hover:bg-slate-50/60">
+                  <td className="px-3 py-2">
                     <span
-                      className={`rounded-full px-2 py-0.5 text-xs ${
-                        r.tipe === 'pembelian' ? 'bg-amber-50 text-amber-800' : 'bg-sky-50 text-sky-700'
+                      className={`rounded-full border px-1.5 py-0.5 text-[10px] font-medium ${
+                        r.tipe === 'pembelian'
+                          ? 'border-accent-300 bg-accent-50 text-slate-900'
+                          : 'border-teal-200 bg-teal-50 text-teal-800'
                       }`}
                     >
                       {r.tipe === 'pembelian' ? 'Pembelian' : 'Penjualan'}
                     </span>
                   </td>
-                  <td className="whitespace-nowrap py-2 pr-3">{formatTanggalJam(r.created_at)}</td>
-                  <td className="py-2 pr-3">
-                    {r.product_name ?? `#${r.product_id}`}
-                    {r.ref_id ? <span className="ml-1 text-xs text-slate-500">(dokumen #{r.ref_id})</span> : null}
+                  <td className="whitespace-nowrap px-3 py-2 text-xs tabular-nums text-slate-600">
+                    {formatTanggalJam(r.created_at)}
                   </td>
-                  <td className="py-2 pr-3 text-right">
+                  <td className="px-3 py-2 font-medium text-slate-800">
+                    {r.product_name ?? `#${r.product_id}`}
+                    {r.ref_id ? <span className="ml-1 text-[11px] text-slate-500">(dok. #{r.ref_id})</span> : null}
+                  </td>
+                  <td className="px-3 py-2 text-right tabular-nums">
                     {r.qty.toLocaleString('id-ID')}
                     {r.unit_name ? ` ${r.unit_name}` : ''}
                   </td>
-                  <td className="py-2 pr-3 text-right font-medium">{rupiah(r.jumlah)}</td>
-                  <td className="py-2 pr-3">{r.alasan ?? '-'}</td>
-                  <td className="py-2 pr-3">{r.user_name ?? '-'}</td>
-                  <td className="whitespace-nowrap py-2 text-right">
+                  <td className="px-3 py-2 text-right font-semibold tabular-nums text-slate-900">{rupiah(r.jumlah)}</td>
+                  <td className="px-3 py-2 text-xs text-slate-600">{r.alasan ?? '-'}</td>
+                  <td className="px-3 py-2 text-xs text-slate-600">{r.user_name ?? '-'}</td>
+                  <td className="whitespace-nowrap px-3 py-2 text-right">
                     {superadmin ? (
                       <Button
                         variant="ghost"
                         ukuran="sm"
-                        className="text-red-700"
+                        className="!text-red-600 hover:!bg-red-50 hover:!text-red-700"
                         onClick={() => void hapus(r)}
-                        disabled={!online}
                       >
                         Hapus
                       </Button>
@@ -447,11 +472,11 @@ export default function Retur() {
             </tbody>
             {tampil.length > 0 && (
               <tfoot>
-                <tr className="border-t border-slate-200 font-semibold">
-                  <td className="py-2 pr-3" colSpan={4}>
+                <tr className="border-t border-slate-200 bg-slate-50 font-bold text-slate-900 print:bg-transparent">
+                  <td className="px-3 py-2" colSpan={4}>
                     TOTAL
                   </td>
-                  <td className="py-2 pr-3 text-right">{rupiah(totalTampil)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{rupiah(totalTampil)}</td>
                   <td colSpan={3} />
                 </tr>
               </tfoot>

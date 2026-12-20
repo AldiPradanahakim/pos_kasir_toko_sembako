@@ -114,4 +114,44 @@ const pertama = susunBarisNota(parseStruk('teh gelas', { tanpaHarga: true }), pr
 const kedua = susunBarisNota(parseStruk('teh gelas', { tanpaHarga: true }), produk, [], pertama.kunciBerikut);
 assert.equal(kedua.baris[0].kunci, pertama.baris[0].kunci + 1);
 
+// Nota tulisan tangan: qty angka bebas, dan angka di nama produk tidak salah jadi qty.
+const produkAngka = [
+  ...produk,
+  { id: 4, name: 'Dji Sam Soe 12', units: [unit(1, 'pcs', 1, 32000), unit(6, 'slop', 10, 310000)] },
+  { id: 5, name: 'Aqua 600ml', units: [unit(1, 'pcs', 1, 4000)] },
+];
+const notaTangan = susunBarisNota(
+  parseStruk(
+    [
+      '2 KAPAL API',
+      'KAPAL API 2',
+      '2x INDOMIE GORENG',
+      'INDOMIE GORENG x2',
+      'AQUA 600ML 2',
+      'Dji Sam Soe 12',
+      'Dji Sam Soe 12 2',
+      '2 (r) BENG BENG',
+      'GULA PASIR',
+    ].join('\n'),
+    { tanpaHarga: true, satuan },
+  ),
+  produkAngka,
+).baris;
+// "KAPAL API" tidak ada di master produk di sini → tidak dikenali (null), qty tetap terbaca.
+assert.deepEqual(
+  notaTangan.map((b) => [b.nama, b.productId, b.qty, b.pilih]),
+  [
+    ['KAPAL API', null, 2, false],
+    ['KAPAL API', null, 2, false],
+    ['INDOMIE GORENG', 3, 2, true],
+    ['INDOMIE GORENG', 3, 2, true],
+    ['AQUA ML', 5, 2, true],
+    // Nama produk berangka: "12" bagian nama, qty 1.
+    ['Dji Sam Soe', 4, 1, true],
+    ['Dji Sam Soe', 4, 2, true],
+    ['BENG BENG', 1, 2, true],
+    ['GULA PASIR', null, 1, false],
+  ],
+);
+
 console.log(`OK — ${baris.length} baris nota dipetakan; semua assert lulus.`);

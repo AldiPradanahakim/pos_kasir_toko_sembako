@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
-import { Alert, Button, Card, Input, Kosong, Label, Modal } from '../components/ui';
-import { rupiah } from '../lib/format';
-import { useOnline } from '../lib/useOnline';
+import { Alert, Button, Card, Input, Kosong, Label, Modal, Stat } from '../components/ui';
 
 interface Pelanggan {
   id: number;
@@ -11,15 +9,13 @@ interface Pelanggan {
   catatan: string | null;
   is_active: boolean;
   jumlah_transaksi: number;
-  sisa_piutang: number;
 }
 
 /**
- * Master pelanggan. Barisnya sudah terbuat sendiri saat kasir mengisi nama di bon;
+ * Master pelanggan. Baris dibuat otomatis saat kasir mengisi nama pelanggan di transaksi;
  * halaman ini untuk merapikan (nama/telepon) dan menonaktifkan yang sudah tidak datang.
  */
 export default function PelangganPage() {
-  const online = useOnline();
   const [rows, setRows] = useState<Pelanggan[]>([]);
   const [memuat, setMemuat] = useState(false);
   const [error, setError] = useState('');
@@ -51,8 +47,8 @@ export default function PelangganPage() {
   }, [cari, hanyaAktif]);
 
   useEffect(() => {
-    if (online) void muat();
-  }, [muat, online]);
+    void muat();
+  }, [muat]);
 
   function bukaTambah() {
     setEdit(null);
@@ -99,7 +95,7 @@ export default function PelangganPage() {
   }
 
   async function nonaktifkan(p: Pelanggan) {
-    if (!window.confirm(`Nonaktifkan pelanggan "${p.nama}"? Riwayat bon dan transaksinya tetap tersimpan.`)) return;
+    if (!window.confirm(`Nonaktifkan pelanggan "${p.nama}"? Riwayat transaksinya tetap tersimpan.`)) return;
     setError('');
     try {
       await api.del(`/customers/${p.id}`);
@@ -109,96 +105,169 @@ export default function PelangganPage() {
     }
   }
 
-  const totalPiutang = rows.reduce((a, r) => a + Number(r.sisa_piutang ?? 0), 0);
+  const totalTransaksi = rows.reduce((a, r) => a + Number(r.jumlah_transaksi ?? 0), 0);
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-lg font-semibold">Pelanggan</h1>
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <div className="min-w-0">
+          <h1 className="text-lg font-semibold tracking-tight text-slate-900">Pelanggan</h1>
+          <p className="mt-0.5 text-xs text-slate-600">Rapikan data pelanggan dan pantau jumlah transaksinya.</p>
+        </div>
         <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" onClick={() => void muat()} disabled={!online || memuat}>
+          <Button variant="secondary" onClick={() => void muat()} disabled={memuat}>
             {memuat ? 'Memuat…' : 'Muat ulang'}
           </Button>
-          <Button onClick={bukaTambah} disabled={!online}>
-            + Pelanggan
-          </Button>
+          <Button onClick={bukaTambah}>+ Pelanggan</Button>
         </div>
       </div>
 
-      {!online && <Alert tone="info">Data pelanggan hanya bisa dibuka dan diubah saat online.</Alert>}
       {error && <Alert>{error}</Alert>}
 
-      <Card title={`Daftar (${rows.length})`} actions={<span className="text-sm text-slate-600">Piutang {rupiah(totalPiutang)}</span>}>
-        <div className="mb-3 grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto]">
+      <div className="grid grid-cols-2 gap-2">
+        <Stat
+          label={hanyaAktif ? 'Pelanggan aktif' : 'Pelanggan tampil'}
+          nilai={rows.length.toLocaleString('id-ID')}
+          className="border-l-[3px] border-l-teal-700"
+        />
+        <Stat
+          label="Total transaksi"
+          nilai={totalTransaksi.toLocaleString('id-ID')}
+          className="border-l-[3px] border-l-accent-500"
+        />
+      </div>
+
+      <Card
+        padat
+        title={
+          <span className="flex items-center gap-2">
+            <span className="h-3.5 w-[3px] rounded-full bg-teal-700" />
+            Daftar Pelanggan
+            <span className="rounded-full border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-slate-600">
+              {rows.length}
+            </span>
+          </span>
+        }
+      >
+        <div className="grid grid-cols-1 gap-2 border-b border-slate-100 px-3 py-2.5 sm:grid-cols-[1fr_auto]">
           <Input
             type="search"
             value={cari}
             onChange={(e) => setCari(e.target.value)}
             placeholder="Cari nama atau telepon…"
             aria-label="Cari pelanggan"
+            className="min-h-sentuh py-1.5 text-xs sm:text-sm"
           />
-          <Button variant={hanyaAktif ? 'secondary' : 'ghost'} onClick={() => setHanyaAktif(!hanyaAktif)}>
+          <Button variant={hanyaAktif ? 'secondary' : 'ghost'} ukuran="sm" onClick={() => setHanyaAktif(!hanyaAktif)}>
             {hanyaAktif ? 'Aktif saja' : 'Semua'}
           </Button>
         </div>
 
         {!rows.length ? (
-          <Kosong>Belum ada pelanggan. Nama yang diketik di bon kasir otomatis tercatat di sini.</Kosong>
+          <Kosong>Belum ada pelanggan.</Kosong>
         ) : (
-          <div className="tabel-scroll">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-slate-100 text-left text-xs uppercase text-slate-500">
-                  <th className="py-2 pr-3">Nama</th>
-                  <th className="py-2 pr-3">Telepon</th>
-                  <th className="py-2 pr-3 text-right">Transaksi</th>
-                  <th className="py-2 pr-3 text-right">Sisa Piutang</th>
-                  <th className="py-2 pr-3">Status</th>
-                  <th className="py-2 text-right">Aksi</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((p) => (
-                  <tr key={p.id} className="border-b border-slate-50">
-                    <td className="py-2 pr-3">
-                      <p className="font-medium">{p.nama}</p>
-                      {p.catatan && <p className="text-xs text-slate-500">{p.catatan}</p>}
-                    </td>
-                    <td className="py-2 pr-3">{p.telepon || '-'}</td>
-                    <td className="py-2 pr-3 text-right">{p.jumlah_transaksi}</td>
-                    <td className={`py-2 pr-3 text-right font-medium ${Number(p.sisa_piutang) > 0 ? 'text-amber-800' : ''}`}>
-                      {rupiah(Number(p.sisa_piutang))}
-                    </td>
-                    <td className="py-2 pr-3">
+          <>
+            {/* HP: kartu per pelanggan supaya nama dan angka tidak terpotong. */}
+            <div className="space-y-1.5 p-2.5 md:hidden">
+              {rows.map((p) => {
+                return (
+                  <div
+                    key={p.id}
+                    className={`min-w-0 rounded-md border border-slate-200 border-l-[3px] bg-white p-2.5 ${
+                      p.is_active ? 'border-l-teal-700/70' : 'border-l-slate-300'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="break-words text-sm font-medium text-slate-800">{p.nama}</p>
+                        {p.telepon && <p className="text-[11px] tabular-nums text-slate-500">{p.telepon}</p>}
+                        {p.catatan && <p className="mt-0.5 break-words text-[11px] text-slate-500">{p.catatan}</p>}
+                      </div>
                       <span
-                        className={`rounded-full px-2 py-0.5 text-xs ${
-                          p.is_active ? 'bg-teal-50 text-teal-700' : 'bg-slate-100 text-slate-600'
+                        className={`shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] font-medium ${
+                          p.is_active
+                            ? 'border-teal-200 bg-teal-50 text-teal-800'
+                            : 'border-slate-200 bg-slate-100 text-slate-600'
                         }`}
                       >
                         {p.is_active ? 'Aktif' : 'Nonaktif'}
                       </span>
-                    </td>
-                    <td className="whitespace-nowrap py-2 text-right">
-                      <Button variant="ghost" ukuran="sm" onClick={() => bukaEdit(p)} disabled={!online}>
+                    </div>
+                    <div className="mt-1.5 text-[11px] text-slate-600">
+                      {p.jumlah_transaksi} transaksi
+                    </div>
+                    <div className="mt-1 flex flex-wrap justify-end gap-1">
+                      <Button variant="ghost" ukuran="sm" onClick={() => bukaEdit(p)}>
                         Ubah
                       </Button>
                       {p.is_active && (
                         <Button
                           variant="ghost"
                           ukuran="sm"
-                          className="text-red-700"
+                          className="!text-red-600 hover:!bg-red-50 hover:!text-red-700"
                           onClick={() => void nonaktifkan(p)}
-                          disabled={!online}
                         >
                           Nonaktifkan
                         </Button>
                       )}
-                    </td>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="tabel-scroll hidden md:block">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50/60 text-left text-[11px] uppercase tracking-wide text-slate-500">
+                    <th className="px-3 py-2 font-semibold">Nama</th>
+                    <th className="px-3 py-2 font-semibold">Telepon</th>
+                    <th className="px-3 py-2 text-right font-semibold">Transaksi</th>
+                    <th className="px-3 py-2 font-semibold">Status</th>
+                    <th className="px-3 py-2 text-right font-semibold">Aksi</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {rows.map((p) => (
+                    <tr key={p.id} className="border-b border-slate-100 last:border-0 hover:bg-slate-50/60">
+                      <td className="px-3 py-2">
+                        <p className="font-medium text-slate-800">{p.nama}</p>
+                        {p.catatan && <p className="text-[11px] text-slate-500">{p.catatan}</p>}
+                      </td>
+                      <td className="px-3 py-2 text-xs tabular-nums text-slate-600">{p.telepon || '-'}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{p.jumlah_transaksi}</td>
+                      <td className="px-3 py-2">
+                        <span
+                          className={`rounded-full border px-1.5 py-0.5 text-[10px] font-medium ${
+                            p.is_active
+                              ? 'border-teal-200 bg-teal-50 text-teal-800'
+                              : 'border-slate-200 bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          {p.is_active ? 'Aktif' : 'Nonaktif'}
+                        </span>
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 text-right">
+                        <Button variant="ghost" ukuran="sm" onClick={() => bukaEdit(p)}>
+                          Ubah
+                        </Button>
+                        {p.is_active && (
+                          <Button
+                            variant="ghost"
+                            ukuran="sm"
+                            className="!text-red-600 hover:!bg-red-50 hover:!text-red-700"
+                            onClick={() => void nonaktifkan(p)}
+                          >
+                            Nonaktifkan
+                          </Button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </Card>
 
@@ -214,7 +283,11 @@ export default function PelangganPage() {
           </div>
           <div>
             <Label>Catatan (opsional)</Label>
-            <Input value={catatan} onChange={(e) => setCatatan(e.target.value)} placeholder="mis. langganan, bayar tiap awal bulan" />
+            <Input
+              value={catatan}
+              onChange={(e) => setCatatan(e.target.value)}
+              placeholder="mis. langganan, bayar tiap awal bulan"
+            />
           </div>
           {errorForm && <Alert>{errorForm}</Alert>}
           <div className="flex justify-end gap-2">

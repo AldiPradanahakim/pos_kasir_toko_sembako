@@ -1,110 +1,117 @@
 import { create } from 'zustand';
-import { api, ApiError, TERBUKA_KEY, TOKEN_KEY, USER_KEY } from './api';
+import { TOKEN_KEY, USER_KEY, INGAT_KEY, TERBUKA_KEY } from './api';
+import { loginLokal, userAktifDariId } from './lib/authLocal';
+import { tokenAcak } from './lib/security';
 import type { AuthUser } from './types';
 
-function bacaUserTersimpan(): AuthUser | null {
+function bacaDariPenyimpanan(kunci: string): string | null {
   try {
-    const raw = localStorage.getItem(USER_KEY);
+    return localStorage.getItem(kunci) ?? sessionStorage.getItem(kunci);
+  } catch {
+    return null;
+  }
+}
+
+function bacaUserSesi(): AuthUser | null {
+  try {
+    const raw = sessionStorage.getItem(USER_KEY) ?? localStorage.getItem(USER_KEY);
     return raw ? (JSON.parse(raw) as AuthUser) : null;
   } catch {
     return null;
   }
 }
 
+/** Simpan sesi di localStorage (bertahan setelah aplikasi ditutup) + salinan sessionStorage. */
+function simpanSesi(token: string, user: AuthUser): void {
+  const userTeks = JSON.stringify(user);
+  try {
+    localStorage.setItem(TOKEN_KEY, token);
+    localStorage.setItem(USER_KEY, userTeks);
+    localStorage.removeItem(INGAT_KEY);
+  } catch {
+    /* penyimpanan diblokir/penuh: sesi tetap berjalan selama aplikasi terbuka */
+  }
+  try {
+    sessionStorage.setItem(TOKEN_KEY, token);
+    sessionStorage.setItem(USER_KEY, userTeks);
+  } catch {
+    /* abaikan */
+  }
+}
+
+function hapusSesi(): void {
+  for (const kunci of [TOKEN_KEY, USER_KEY, INGAT_KEY, TERBUKA_KEY]) {
+    try {
+      localStorage.removeItem(kunci);
+      sessionStorage.removeItem(kunci);
+    } catch {
+      /* abaikan */
+    }
+  }
+}
+
 interface AuthState {
   token: string | null;
   user: AuthUser | null;
-  /** true setelah percobaan /me pertama selesai (online maupun offline). */
   siap: boolean;
-  masuk: (username: string, password: string) => Promise<void>;
+  masuk: (username: string, password: string, ingat?: boolean) => Promise<void>;
   keluar: () => Promise<void>;
   muatUlangUser: () => Promise<void>;
 }
 
-export const useAuth = create<AuthState>((set, get) => ({
-  token: localStorage.getItem(TOKEN_KEY),
-  user: bacaUserTersimpan(),
+export const useAuth = create<AuthState>((set) => ({
+  token: bacaDariPenyimpanan(TOKEN_KEY),
+  user: bacaUserSesi(),
   siap: false,
 
-  async masuk(username, password) {
-    const res = await api.post<{ token: string; user: AuthUser }>('/login', { username, password });
-    localStorage.setItem(TOKEN_KEY, res.token);
-    localStorage.setItem(USER_KEY, JSON.stringify(res.user));
-    sessionStorage.setItem(TERBUKA_KEY, '1');
-    set({ token: res.token, user: res.user, siap: true });
+  async masuk(username, password, _ingat = false) {
+    const user = await loginLokal(username, password);
+    const token = tokenAcak();
+    // Sesi bertahan setelah aplikasi/WebView ditutup: token & user disimpan di localStorage,
+    // dengan salinan di sessionStorage untuk modul yang membaca sesi per-tab.
+    simpanSesi(token, user);
+    set({ token, user, siap: true });
   },
 
   async keluar() {
-    try {
-      await api.post('/logout');
-    } catch {
-      // Offline / token sudah mati: tetap keluar secara lokal.
-    }
-    localStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem(USER_KEY);
-    sessionStorage.removeItem(TERBUKA_KEY);
-    set({ token: null, user: null });
+    hapusSesi();
+    set({ token: null, user: null, siap: true });
   },
 
   async muatUlangUser() {
-    if (!get().token) {
-      set({ siap: true });
+    const token = bacaDariPenyimpanan(TOKEN_KEY);
+    const disimpan = bacaUserSesi();
+    if (!token || !disimpan) {
+      hapusSesi();
+      set({ token: null, user: null, siap: true });
       return;
     }
-    const lupakanSesi = () => {
-      localStorage.removeItem(TOKEN_KEY);
-      localStorage.removeItem(USER_KEY);
+    // Akun bisa saja dinonaktifkan/diubah perannya sejak sesi terakhir: validasi ke database.
+    const user = await userAktifDariId(disimpan.id);
+    if (!user) {
+      hapusSesi();
       set({ token: null, user: null, siap: true });
-    };
-
-    // Aplikasi baru dibuka (tab/PWA baru): kredensial wajib diketik lagi walau token tersimpan
-    // masih sah, supaya siapa pun yang memegang perangkat tidak memakai sesi orang sebelumnya.
-    // Pengecualian di bawah: perangkat tidak bisa menjangkau server sama sekali, sehingga login
-    // mustahil dan kasir harus tetap bisa berjualan offline.
-    const sudahDibuka = sessionStorage.getItem(TERBUKA_KEY) === '1';
-
-    try {
-      // Batas waktu: VPS yang mati / internet yang hanya setengah jalan tidak boleh membuat
-      // layar "Memuat…" menggantung dan menahan seluruh aplikasi.
-      const res = await api.getSilent<{ user: AuthUser }>('/me', 5000);
-      localStorage.setItem(USER_KEY, JSON.stringify(res.user));
-      if (!sudahDibuka) {
-        lupakanSesi();
-        return;
-      }
-      set({ user: res.user, siap: true });
-    } catch (err) {
-      // Server MENOLAK token (kedaluwarsa, dicabut, atau akun dinonaktifkan): sesi benar-benar
-      // berakhir. Tanpa cabang ini, token mati yang masih tersimpan di localStorage tetap
-      // membuka aplikasi lewat URL apa pun, hanya dengan API yang gagal 401 di belakangnya.
-      if (err instanceof ApiError && err.status === 401) {
-        lupakanSesi();
-        return;
-      }
-      // Server tidak menjawab (tidak ada jaringan, atau VPS mati). Sesi tersimpan dipakai dan
-      // tab ditandai sudah terbuka, supaya perangkat ini tetap bisa berjualan offline; semua
-      // transaksinya masuk antrean dan dikirim saat server terjangkau lagi. Hanya berlaku bila
-      // perangkat ini pernah login (token ada) — perangkat baru tetap harus login online sekali.
-      sessionStorage.setItem(TERBUKA_KEY, '1');
-      set({ siap: true });
+      return;
     }
+    // Segarkan salinan localStorage + sessionStorage dengan data user terbaru dari database.
+    simpanSesi(token, user);
+    set({ token, user, siap: true });
   },
 }));
 
 interface UiState {
-  /**
-   * true = header menyembunyikan tombol "Menu" dan menampilkan "Keluar".
-   *
-   * Dipakai layar kasir setelah "Tutup Kas": shift sudah selesai, jadi tidak ada lagi yang
-   * perlu dijelajahi — kasir mencetak laporan lalu keluar, bukan membuka menu.
-   */
   menuTersembunyi: boolean;
   setMenuTersembunyi: (v: boolean) => void;
+  /** Perintah dari drawer HP untuk membuka dialog kas di layar Kasir. */
+  perintahKas: 'keluar' | 'tutup' | null;
+  mintaKas: (aksi: 'keluar' | 'tutup' | null) => void;
 }
 
 export const useUi = create<UiState>((set) => ({
   menuTersembunyi: false,
   setMenuTersembunyi: (v) => set({ menuTersembunyi: v }),
+  perintahKas: null,
+  mintaKas: (aksi) => set({ perintahKas: aksi }),
 }));
 
 interface SyncState {

@@ -318,8 +318,6 @@ test('19. kasir ditolak 403 di seluruh endpoint baru milik superadmin', async ()
     ['POST', '/api/cash-flows', { tipe: 'keluar', kategori: 'listrik', jumlah: 1000 }],
     ['DELETE', '/api/cash-flows/1', undefined],
     ['DELETE', '/api/purchases/1', undefined],
-    ['PUT', '/api/debts/1', { jumlah: 1 }],
-    ['DELETE', '/api/debts/1', undefined],
     ['GET', '/api/reports/omzet', undefined],
     ['GET', '/api/reports/umum', undefined],
     ['GET', '/api/reports/transactions', undefined],
@@ -327,7 +325,6 @@ test('19. kasir ditolak 403 di seluruh endpoint baru milik superadmin', async ()
     ['GET', '/api/reports/sales-by-category', undefined],
     ['GET', '/api/reports/purchases', undefined],
     ['GET', '/api/reports/modal', undefined],
-    ['GET', '/api/reports/debts', undefined],
     ['GET', '/api/reports/profit-loss', undefined],
     ['GET', '/api/reports/returns', undefined],
     ['GET', '/api/reports/stock-flow', undefined],
@@ -352,11 +349,9 @@ test('19. kasir ditolak 403 di seluruh endpoint baru milik superadmin', async ()
   assert.equal((await api.req('GET', '/api/product-aliases', { token: kasir })).status, 200);
   assert.equal((await api.req('GET', '/api/returns', { token: kasir })).status, 200);
   assert.equal((await api.req('GET', '/api/stock-opnames', { token: kasir })).status, 200);
-  // Menu Retur, Hutang & Piutang, dan Pembelian dipakai kasir: baca + catat boleh,
+  // Menu Retur dan Pembelian dipakai kasir: baca + catat boleh,
   // membatalkan/menghapus/mengubah tetap superadmin (diuji di atas).
   assert.equal((await api.req('GET', '/api/purchases', { token: kasir })).status, 200);
-  assert.equal((await api.req('GET', '/api/debts', { token: kasir })).status, 200);
-  assert.equal((await api.req('GET', '/api/debts/pelanggan?tipe=piutang', { token: kasir })).status, 200);
   assert.equal((await api.req('GET', '/api/reports/purchase-suggestions', { token: kasir })).status, 200);
   // Stok masuk massal adalah alur OCR yang dipakai kasir, seperti POST /stock/in.
   assert.equal((await api.req('POST', '/api/stock/in/bulk', {
@@ -365,7 +360,7 @@ test('19. kasir ditolak 403 di seluruh endpoint baru milik superadmin', async ()
   })).status, 201);
 });
 
-test('kasir bisa mencatat retur, pelunasan hutang, dan barang masuk; koreksinya tetap superadmin', async () => {
+test('kasir bisa mencatat retur dan barang masuk; koreksinya tetap superadmin', async () => {
   // Barang masuk: stok bertambah, tanpa baris kas (pembelian tidak memakai uang).
   const beli = await api.req('POST', '/api/purchases', {
     token: kasir,
@@ -385,20 +380,7 @@ test('kasir bisa mencatat retur, pelunasan hutang, dan barang masuk; koreksinya 
   assert.equal(retur.body.user_name, 'Kasir Satu', 'retur tercatat atas nama kasir yang melayani');
   assert.equal(Number((await stokOf(api.req, token, fx.productId)).stok_base), 83);
 
-  // Hutang: kasir mencatat, lalu melunasi sebagian.
-  const utang = await api.req('POST', '/api/debts', {
-    token: kasir, body: { tipe: 'utang', pihak: 'Supplier Gula', jumlah: 50_000 },
-  });
-  assert.equal(utang.status, 201);
-  const bayar = await api.req('POST', `/api/debts/${utang.body.id}/bayar`, {
-    token: kasir, body: { jumlah: 20_000 },
-  });
-  assert.equal(bayar.status, 200, 'pelunasan dicatat kasir');
-  assert.equal(Number(bayar.body.sisa), 30_000);
-
   // Koreksi pembukuan tetap milik superadmin.
-  assert.equal((await api.req('PUT', `/api/debts/${utang.body.id}`, { token: kasir, body: { jumlah: 1 } })).status, 403);
-  assert.equal((await api.req('DELETE', `/api/debts/${utang.body.id}`, { token: kasir })).status, 403);
   assert.equal((await api.req('DELETE', `/api/returns/${retur.body.id}`, { token: kasir })).status, 403);
   assert.equal((await api.req('DELETE', `/api/purchases/${beli.body.id}`, { token: kasir })).status, 403);
 

@@ -46,7 +46,7 @@ const TABLES = [
   'products', 'product_units', 'categories', 'sales', 'sale_items',
   'stock_movements', 'struk_counters_tahun', 'users', 'units', 'tokens',
   'product_aliases', 'cash_flows', 'purchases', 'purchase_items',
-  'debts', 'debt_payments', 'customers', 'shifts', 'returns', 'stock_opnames',
+  'customers', 'shifts', 'returns', 'stock_opnames',
 ];
 
 async function main() {
@@ -56,18 +56,18 @@ async function main() {
   await client.query('BEGIN');
 
   // 1. Data transaksi + data produk. RESTART IDENTITY supaya penomoran mulai dari 1 lagi.
-  //    `customers`, `debt_payments`, dan `shifts` WAJIB ikut ditulis: ketiganya tidak
-  //    direferensikan ke tabel yang di-truncate, jadi CASCADE tidak menyentuhnya dan
-  //    reset akan menyisakan nama pelanggan lama serta shift kas yang menggantung.
+  //    `customers` dan `shifts` WAJIB ikut ditulis: keduanya tidak direferensikan ke tabel
+  //    yang di-truncate, jadi CASCADE tidak menyentuhnya dan reset akan menyisakan nama
+  //    pelanggan lama serta shift kas yang menggantung.
   await client.query(
     `TRUNCATE sale_items, stock_movements, sales, struk_counters_tahun,
               product_units, products, categories,
               product_aliases, cash_flows, purchases, purchase_items,
-              debts, debt_payments, customers, shifts, returns, stock_opnames
+              customers, shifts, returns, stock_opnames
      RESTART IDENTITY CASCADE`,
   );
   console.log('  dihapus  : transaksi, item, pergerakan stok, counter struk, produk, kategori,'
-    + ' buku kas, pembelian, retur, hutang, pelanggan, shift, opname, alias');
+    + ' buku kas, pembelian, retur, pelanggan, shift, opname, alias');
 
   // 2. Token login dibuang seluruhnya.
   const tok = await client.query('DELETE FROM tokens');

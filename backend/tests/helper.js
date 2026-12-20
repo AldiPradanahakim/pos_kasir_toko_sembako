@@ -24,7 +24,7 @@ export async function resetDb() {
   await q(`TRUNCATE users, tokens, categories, units, products, product_units, sales,
                     sale_items, stock_movements, settings, struk_counters_tahun,
                     product_aliases, cash_flows, purchases, purchase_items,
-                    debts, returns, stock_opnames, customers, debt_payments, shifts
+                    returns, stock_opnames, customers, shifts
                     RESTART IDENTITY CASCADE`);
 }
 

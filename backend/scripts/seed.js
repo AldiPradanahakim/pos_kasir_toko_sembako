@@ -71,16 +71,31 @@ export async function runSeed(url, { log = console.log, password } = {}) {
   const client = new pg.Client({ connectionString: url });
   await client.connect();
   try {
-    const ada = await client.query('SELECT 1 FROM users WHERE username = $1', [SEED_SUPERADMIN.username]);
-    const passwordBaru = ada.rows.length ? null : (password ?? buatPasswordAcak());
-    const hash = passwordBaru ? await bcrypt.hash(passwordBaru, 10) : null;
-    const { rows: sa } = await client.query(
-      `INSERT INTO users (name, username, password, role, is_active)
-       VALUES ($1, $2, $3, 'superadmin', true)
-       ON CONFLICT (username) DO UPDATE SET role = 'superadmin'
-       RETURNING id, username`,
-      [SEED_SUPERADMIN.name, SEED_SUPERADMIN.username, hash],
-    );
+    const ada = await client.query('SELECT id FROM users WHERE username = $1', [SEED_SUPERADMIN.username]);
+    let sa;
+    let passwordBaru = null;
+    if (ada.rows.length) {
+      // Akun sudah ada: hanya role yang ditegaskan, password tidak pernah disentuh.
+      //
+      // Dulu jalur ini tetap memakai INSERT ... ON CONFLICT (username) DO UPDATE dengan
+      // password = NULL. Itu GAGAL: PostgreSQL memeriksa NOT NULL pada tuple yang hendak
+      // dimasukkan SEBELUM konflik unique diselesaikan, jadi seed kedua selalu berhenti
+      // dengan "null value in column password". UPDATE terpisah menghilangkan nilai NULL itu.
+      const { rows } = await client.query(
+        `UPDATE users SET role = 'superadmin' WHERE username = $1 RETURNING id, username`,
+        [SEED_SUPERADMIN.username],
+      );
+      sa = rows;
+    } else {
+      passwordBaru = password ?? buatPasswordAcak();
+      const { rows } = await client.query(
+        `INSERT INTO users (name, username, password, role, is_active)
+         VALUES ($1, $2, $3, 'superadmin', true)
+         RETURNING id, username`,
+        [SEED_SUPERADMIN.name, SEED_SUPERADMIN.username, await bcrypt.hash(passwordBaru, 10)],
+      );
+      sa = rows;
+    }
     log(`user     : ${sa[0].username} (id ${sa[0].id})`);
     if (passwordBaru) {
       log('');

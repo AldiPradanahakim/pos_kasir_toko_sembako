@@ -34,16 +34,16 @@ export default function Pagination({
   const akhir = Math.min(mulai + perHalaman, total);
 
   return (
-    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
-      <p className="text-xs text-slate-600">
-        Menampilkan {mulai + 1}–{akhir} dari {total}
+    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5">
+      <p className="text-[11px] tabular-nums text-slate-600">
+        {mulai + 1}–{akhir} dari {total}
       </p>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-1.5">
         {onPerHalaman && (
-          <label className="flex items-center gap-2 text-xs text-slate-600">
-            Per halaman
+          <label className="flex items-center gap-1.5 text-[11px] text-slate-600">
+            Per hal.
             <Select
-              className="min-w-sentuh w-auto"
+              className="!w-auto text-xs"
               aria-label="Jumlah baris per halaman"
               value={String(perHalaman)}
               onChange={(e) => onPerHalaman(Number(e.target.value))}
@@ -59,25 +59,25 @@ export default function Pagination({
         <Button
           variant="secondary"
           ukuran="sm"
-          className="min-w-sentuh"
+          className="min-w-sentuh px-2.5"
           aria-label="Halaman sebelumnya"
           onClick={() => onHalaman(hal - 1)}
           disabled={hal <= 1}
         >
-          Sebelumnya
+          ‹
         </Button>
-        <span className="text-xs text-slate-600">
-          Halaman {hal} / {jumlahHalaman}
+        <span className="px-1 text-[11px] font-medium tabular-nums text-slate-700">
+          {hal} / {jumlahHalaman}
         </span>
         <Button
           variant="secondary"
           ukuran="sm"
-          className="min-w-sentuh"
+          className="min-w-sentuh px-2.5"
           aria-label="Halaman berikutnya"
           onClick={() => onHalaman(hal + 1)}
           disabled={hal >= jumlahHalaman}
         >
-          Berikutnya
+          ›
         </Button>
       </div>
     </div>

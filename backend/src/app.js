@@ -14,10 +14,10 @@ import dashboardRouter from './routes/dashboard.js';
 import cashflowsRouter from './routes/cashflows.js';
 import purchasesRouter from './routes/purchases.js';
 import returnsRouter from './routes/returns.js';
-import debtsRouter from './routes/debts.js';
 import shiftsRouter from './routes/shifts.js';
 import settingsRouter from './routes/settings.js';
 import auditRouter from './routes/audit.js';
+import scanNotaRouter from './routes/scanNota.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -45,6 +45,29 @@ const CSP_DASAR = [
   "frame-ancestors 'none'",
 ];
 
+/**
+ * Origin aplikasi Android/iOS. Aset di APK dilayani WebView dari alamat virtual ini, jadi
+ * permintaan ke server toko selalu lintas origin dan butuh izin CORS — termasuk preflight,
+ * karena setiap panggilan membawa header Authorization. Hanya origin ini yang diizinkan;
+ * halaman web biasa tetap satu origin dan tidak pernah lewat sini.
+ */
+const ASAL_NATIVE = new Set(['https://localhost', 'capacitor://localhost', 'ionic://localhost']);
+
+function corsNative(req, res, next) {
+  const asal = req.get('Origin');
+  if (!asal || !ASAL_NATIVE.has(asal)) return next();
+  res.set('Access-Control-Allow-Origin', asal);
+  res.set('Vary', 'Origin');
+  if (req.method === 'OPTIONS') {
+    // Preflight tidak membawa token, jadi harus dijawab sebelum rute ber-autentikasi.
+    res.set('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+    res.set('Access-Control-Allow-Headers', req.get('Access-Control-Request-Headers') || 'Authorization, Content-Type');
+    res.set('Access-Control-Max-Age', '600');
+    return res.status(204).end();
+  }
+  next();
+}
+
 function securityHeaders(req, res, next) {
   // `upgrade-insecure-requests` hanya di HTTPS: kalau dikirim di http://localhost atau
   // http://192.168.x.x, browser menaikkan permintaan aset ke https dan aplikasi mati.
@@ -67,6 +90,8 @@ function securityHeaders(req, res, next) {
 export function createApp() {
   const app = express();
   app.disable('x-powered-by');
+  // Harus sebelum rute mana pun: preflight OPTIONS dijawab di sini, bukan oleh 404 rute.
+  app.use(corsNative);
   // Di produksi Caddy (127.0.0.1) meneruskan X-Forwarded-For; hanya peer loopback yang
   // dipercaya, sehingga req.ip berisi IP klien asli tanpa membuka pemalsuan dari jaringan.
   // Pembatas login memakai req.ip — tanpa ini semua kasir berbagi satu hitungan "127.0.0.1".
@@ -87,6 +112,10 @@ export function createApp() {
    */
   app.get('/api/health', (_req, res) => res.json({ ok: true }));
 
+  // Scan Nota AI memakai sesi login lokal perangkat (token tidak terdaftar di database
+  // server), jadi rutenya publik dengan rate limit per IP di dalam router-nya.
+  app.use('/api', scanNotaRouter);
+
   app.use('/api', authRouter);
   app.use('/api', authenticate);
   // Akun yang password-nya baru direset hanya boleh mengganti password dulu.
@@ -97,7 +126,6 @@ export function createApp() {
   app.use('/api', purchasesRouter);
   app.use('/api', cashflowsRouter);
   app.use('/api', returnsRouter);
-  app.use('/api', debtsRouter);
   app.use('/api', shiftsRouter);
   app.use('/api', syncRouter);
   app.use('/api', reportsRouter);

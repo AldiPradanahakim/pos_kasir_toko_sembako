@@ -41,8 +41,6 @@ export const LABEL: Record<string, string> = {
   selisih: 'Selisih',
   subtotal: 'Subtotal',
   diskon: 'Diskon',
-  hutang: 'Hutang',
-  piutang: 'Piutang',
   metode_bayar: 'Metode',
   by_kategori: 'Per Kategori',
   product_name: 'Produk',
@@ -104,14 +102,13 @@ export const LABEL: Record<string, string> = {
   jam: 'Jam',
   shift_mulai: 'Shift Mulai',
   shift_selesai: 'Shift Selesai',
-  jumlah_bon: 'Jumlah Bon',
   telepon: 'Telepon',
   items: 'Item Terjual',
 };
 
 /** Kolom rupiah. `(^|_)saldo` supaya `produk_bersaldo` (jumlah produk) tidak ikut diformat uang. */
 const KOLOM_UANG =
-  /(total|omzet|harga|jual|beli|pembelian|penjualan|laba|modal|dibayar|kembalian|masuk|keluar|(^|_)saldo|sisa|subtotal|pendapatan|biaya|hpp|pengeluaran|pembatalan|nilai|diskon|hutang|piutang|jumlah$|tunai)/;
+  /(total|omzet|harga|jual|beli|pembelian|penjualan|laba|modal|dibayar|kembalian|masuk|keluar|(^|_)saldo|sisa|subtotal|pendapatan|biaya|hpp|pengeluaran|pembatalan|nilai|diskon|jumlah$|tunai)/;
 
 /** Kolom hitungan (qty, selisih stok, jumlah transaksi): tampil apa adanya, bukan rupiah. */
 const KOLOM_HITUNG = /^(qty|jumlah_|produk_|stok_|selisih|total_qty)|(^|_)transaksi$/;
@@ -218,25 +215,72 @@ export function TabelLaporan({
   return (
     <div className="min-w-0">
       {cari && (
-        <div className="no-print mb-3">
+        <div className="no-print mb-2.5 max-w-xs">
           <Input
             type="search"
             value={kata}
             onChange={(e) => setKata(e.target.value)}
             placeholder={cari}
             aria-label={cari}
+            className="min-h-sentuh py-1.5 text-xs"
           />
         </div>
       )}
       {!tampil.length ? (
         <Kosong>Tidak ada baris yang cocok dengan pencarian "{kata.trim()}".</Kosong>
       ) : (
-        <div className="tabel-scroll">
-          <table className="w-full text-sm">
+        <>
+          {/* HP: kartu label-nilai supaya laporan berkolom banyak tidak perlu digeser. */}
+          <div className="space-y-1.5 md:hidden print:hidden">
+            {tampil.map((r, i) => (
+              <div
+                key={i}
+                className="min-w-0 rounded-md border border-slate-200 border-l-[3px] border-l-teal-700/70 bg-white p-2.5"
+              >
+                {kolom.map((k, j) => (
+                  <div
+                    key={k}
+                    className={`flex items-start justify-between gap-3 ${
+                      j === 0 ? 'mb-1 border-b border-slate-100 pb-1' : 'py-0.5'
+                    }`}
+                  >
+                    {j === 0 ? (
+                      <span className="min-w-0 break-words text-sm font-semibold text-slate-800">
+                        {tampilNilai(k, r[k])}
+                      </span>
+                    ) : (
+                      <>
+                        <span className="shrink-0 text-[11px] text-slate-600">{judulKolom(k)}</span>
+                        <span className="min-w-0 break-words text-right text-[11px] font-medium tabular-nums text-slate-800">
+                          {tampilNilai(k, r[k])}
+                        </span>
+                      </>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ))}
+            {adaTotal && (
+              <div className="space-y-1 rounded-md border border-slate-200 border-l-[3px] border-l-accent-500 bg-slate-50 p-2.5">
+                <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-600">Total</p>
+                {kolom
+                  .filter((k) => k in total)
+                  .map((k) => (
+                    <div key={k} className="flex items-start justify-between gap-3 text-[11px]">
+                      <span className="text-slate-600">{judulKolom(k)}</span>
+                      <span className="font-bold tabular-nums text-slate-900">{tampilNilai(k, total[k])}</span>
+                    </div>
+                  ))}
+              </div>
+            )}
+          </div>
+
+          <div className="tabel-scroll hidden print:block md:block">
+            <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-slate-100 text-left text-xs uppercase text-slate-500">
+              <tr className="border-b border-slate-200 text-left text-[11px] uppercase tracking-wide text-slate-500 print:bg-transparent">
                 {kolom.map((k) => (
-                  <th key={k} className="whitespace-nowrap py-2 pr-3">
+                  <th key={k} className="sticky top-0 z-10 whitespace-nowrap bg-white py-2.5 pr-3 font-semibold print:bg-transparent">
                     {judulKolom(k)}
                   </th>
                 ))}
@@ -244,9 +288,9 @@ export function TabelLaporan({
             </thead>
             <tbody>
               {tampil.map((r, i) => (
-                <tr key={i} className="border-b border-slate-50">
+                <tr key={i} className="border-b border-slate-100 last:border-0 hover:bg-slate-50/60">
                   {kolom.map((k) => (
-                    <td key={k} className="whitespace-nowrap py-2 pr-3">
+                    <td key={k} className="whitespace-nowrap py-2.5 pr-3 tabular-nums text-slate-700">
                       {tampilNilai(k, r[k])}
                     </td>
                   ))}
@@ -254,9 +298,9 @@ export function TabelLaporan({
               ))}
             </tbody>
             <tfoot>
-              <tr className="border-t border-slate-200 font-semibold">
+              <tr className="border-t border-slate-200 bg-slate-50 font-bold text-slate-900 print:bg-transparent">
                 {kolom.map((k, i) => (
-                  <td key={k} className="whitespace-nowrap py-2 pr-3">
+                  <td key={k} className="whitespace-nowrap py-2.5 pr-3 tabular-nums">
                     {i === 0
                       ? // Kolom pertama tetap menampilkan nilainya kalau bisa dijumlahkan (mis. tabel per kategori).
                         k in total
@@ -272,18 +316,19 @@ export function TabelLaporan({
               </tr>
             </tfoot>
           </table>
-        </div>
+          </div>
+        </>
       )}
     </div>
   );
 }
 
-const toneStat = (k: string, n: number): 'netral' | 'hijau' | 'merah' | 'kuning' => {
+const toneStat = (k: string, n: number): 'netral' | 'hijau' | 'kuning' => {
   if (k === 'masuk' || k === 'pendapatan' || k === 'laba' || k === 'laba_kotor' || k === 'laba_bersih') {
-    return n < 0 ? 'merah' : 'hijau';
+    return n < 0 ? 'kuning' : 'hijau';
   }
-  if (k === 'keluar' || k === 'biaya' || k === 'saldo' || k === 'sisa' || k === 'hutang' || k === 'piutang') {
-    return n < 0 ? 'merah' : 'kuning';
+  if (k === 'keluar' || k === 'biaya' || k === 'saldo' || k === 'sisa') {
+    return 'kuning';
   }
   return 'netral';
 };
@@ -317,21 +362,39 @@ export function Ringkasan({
   return (
     <>
       {skalar.length > 0 && (
-        <Card title="Ringkasan">
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Card
+          className="print:border-slate-300 print:shadow-none"
+          title={
+            <span className="flex items-center gap-2">
+              <span className="h-3.5 w-[3px] rounded-full bg-teal-700" />
+              Ringkasan
+            </span>
+          }
+        >
+          <div className="grid grid-cols-2 gap-2 md:grid-cols-3 lg:grid-cols-4">
             {skalar.map(([k, v]) => (
               <Stat
                 key={k}
                 label={judulKolom(k)}
                 nilai={tampilNilai(k, v)}
                 tone={typeof v === 'number' ? toneStat(k, v) : 'netral'}
+                className="border-l-[3px] print:border-slate-300 print:bg-white print:shadow-none"
               />
             ))}
           </div>
         </Card>
       )}
       {[...objek.map(([k, o]) => [k, [o]] as [string, Record<string, unknown>[]]), ...daftar].map(([k, v]) => (
-        <Card key={k} title={judulKolom(k)}>
+        <Card
+          key={k}
+          className="print:border-slate-300 print:shadow-none"
+          title={
+            <span className="flex items-center gap-2">
+              <span className="h-3.5 w-[3px] rounded-full bg-accent-500" />
+              {judulKolom(k)}
+            </span>
+          }
+        >
           <TabelLaporan rows={v} sembunyi={sembunyi} />
         </Card>
       ))}

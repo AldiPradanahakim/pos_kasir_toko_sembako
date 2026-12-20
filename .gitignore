@@ -1,3 +1,6 @@
 node_modules/
 dist/
 .env
+
+# Log proses dev (fe.log / be.log dari jalankan.cmd) — bukan sumber, hanya jejak sesi lokal.
+*.log

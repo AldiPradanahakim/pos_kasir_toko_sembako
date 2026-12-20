@@ -109,7 +109,6 @@ async function cleanup() {
   await q(`DELETE FROM returns WHERE product_id IN (SELECT id FROM products WHERE name LIKE 'SMOKE %')`);
   await q(`DELETE FROM stock_opnames WHERE product_id IN (SELECT id FROM products WHERE name LIKE 'SMOKE %')`);
   await q(`DELETE FROM product_aliases WHERE alias LIKE 'SMOKE%'`);
-  await q(`DELETE FROM debts WHERE pihak LIKE 'SMOKE%'`);
   await q(`DELETE FROM sales WHERE uuid LIKE 'smoke-%'`);
   await q(`DELETE FROM stock_movements WHERE product_id IN (SELECT id FROM products WHERE name LIKE 'SMOKE %')`);
   await q(`DELETE FROM stock_movements WHERE user_id IN (SELECT id FROM users WHERE username = $1)`, [KASIR_USER]);
@@ -628,12 +627,6 @@ try {
     && typeof modal.omzet_periode === 'number',
     `tersimpan=${modal.modal_tersimpan} terjual=${modal.modal_terjual}`);
 
-  const laporanUtang = (await req('GET', '/api/reports/debts')).body;
-  check('laporan hutang/piutang punya ringkasan belum lunas',
-    typeof laporanUtang.ringkasan?.utang_sisa === 'number'
-    && typeof laporanUtang.ringkasan?.piutang_sisa === 'number' && Array.isArray(laporanUtang.rows),
-    `utang sisa=${laporanUtang.ringkasan?.utang_sisa} piutang sisa=${laporanUtang.ringkasan?.piutang_sisa}`);
-
   const rugiLaba = (await req('GET', '/api/reports/profit-loss')).body;
   check('laporan laba rugi punya omzet, HPP, laba kotor, dan laba bersih',
     typeof rugiLaba.omzet === 'number' && typeof rugiLaba.hpp === 'number'
@@ -745,28 +738,6 @@ try {
     `sistem=${opname.body?.rows?.[0]?.stok_sistem} fisik=${opname.body?.rows?.[0]?.stok_fisik} selisih=${opname.body?.rows?.[0]?.selisih}`);
   eq('stok opname menyesuaikan stok sesuai selisih', await stokNow(), stokSebelumOpname - 7);
 
-  // ------------------------------------------------------------ hutang/piutang
-  const utang = await req('POST', '/api/debts', {
-    body: { tipe: 'utang', pihak: 'SMOKE Supplier Jaya', jumlah: 500_000, jatuh_tempo: '2026-04-01', keterangan: 'SMOKE tempo' },
-  });
-  check('hutang dibuat dengan status belum', utang.status === 201 && utang.body.status === 'belum' && utang.body.sisa === 500_000,
-    `status=${utang.body?.status} sisa=${utang.body?.sisa}`);
-
-  const bayarSebagian = await req('PUT', `/api/debts/${utang.body.id}`, { body: { dibayar: 200_000 } });
-  check('pembayaran sebagian belum melunasi', bayarSebagian.body.status === 'belum' && bayarSebagian.body.sisa === 300_000,
-    `status=${bayarSebagian.body?.status} sisa=${bayarSebagian.body?.sisa}`);
-
-  const lunas = await req('PUT', `/api/debts/${utang.body.id}`, { body: { dibayar: 500_000 } });
-  check('dibayar penuh otomatis jadi lunas', lunas.body.status === 'lunas' && lunas.body.sisa === 0,
-    `status=${lunas.body?.status}`);
-
-  eq('dibayar melebihi jumlah ditolak 422',
-    (await req('PUT', `/api/debts/${utang.body.id}`, { body: { dibayar: 900_000 } })).status, 422);
-
-  const laporanUtang2 = (await req('GET', '/api/reports/debts?tipe=utang')).body;
-  check('laporan hutang menyaring per tipe', laporanUtang2.rows.every((r) => r.tipe === 'utang'));
-  eq('hapus hutang berhasil', (await req('DELETE', `/api/debts/${utang.body.id}`)).status, 200);
-
   // -------------------------------------------------- hapus riwayat pesanan
   const stokSebelumHapus = await stokNow();
   const saleHapus = await req('POST', '/api/sales', {
@@ -816,8 +787,6 @@ try {
     ['POST', '/api/cash-flows', { tipe: 'keluar', kategori: 'x', jumlah: 1000 }],
     ['GET', '/api/purchases'],
     ['POST', '/api/purchases', { items: [{ product_id: pid, unit_id: idOf('pcs'), qty: 1, harga_beli: 1000 }] }],
-    ['GET', '/api/debts'],
-    ['POST', '/api/debts', { tipe: 'utang', pihak: 'X', jumlah: 1000 }],
     ['GET', '/api/reports/omzet'],
     ['GET', '/api/reports/umum'],
     ['GET', '/api/reports/transactions'],
@@ -825,7 +794,6 @@ try {
     ['GET', '/api/reports/sales-by-category'],
     ['GET', '/api/reports/purchases'],
     ['GET', '/api/reports/modal'],
-    ['GET', '/api/reports/debts'],
     ['GET', '/api/reports/profit-loss'],
     ['GET', '/api/reports/returns'],
     ['GET', '/api/reports/stock-flow'],

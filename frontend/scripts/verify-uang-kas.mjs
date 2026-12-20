@@ -104,17 +104,6 @@ if (jumlahKolom >= 2) {
   });
 }
 
-// Hutang & Piutang: Jumlah (Rp)
-await admin.goto(`${BASE}/hutang-piutang`, { waitUntil: 'networkidle' });
-await admin.waitForTimeout(1500);
-await admin.getByRole('button', { name: '+ Catat', exact: true }).click();
-await admin.waitForTimeout(900);
-const hp = admin.locator('.fixed.inset-0 input[inputmode="numeric"]').first();
-if (await hp.count()) {
-  kasus.push({ halaman: 'Hutang & Piutang · Jumlah (Rp)', ketik: '10000', tampil: await ketikDanBaca(hp, '10000') });
-}
-await admin.screenshot({ path: path.join(KELUARAN, 'uang-format-hutang-1280.png') });
-
 // Retur: uang kembali ke pembeli
 await admin.goto(`${BASE}/retur`, { waitUntil: 'networkidle' });
 await admin.waitForTimeout(1800);

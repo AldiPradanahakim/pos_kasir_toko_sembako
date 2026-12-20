@@ -29,7 +29,6 @@ const HALAMAN = [
   '/stok',
   '/stok/scan',
   '/retur',
-  '/hutang-piutang',
   '/pembelian',
   '/keuangan',
   '/produk',

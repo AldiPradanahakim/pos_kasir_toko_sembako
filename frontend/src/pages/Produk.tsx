@@ -5,7 +5,6 @@ import Pagination, { potongHalaman } from '../components/Pagination';
 import { Alert, Button, Card, Input, InputUang, Kosong, Label, Modal, Select } from '../components/ui';
 import { db } from '../db';
 import { parseUang, rupiah } from '../lib/format';
-import { useOnline } from '../lib/useOnline';
 import { pullSync } from '../sync';
 import type { Product } from '../types';
 
@@ -37,7 +36,6 @@ function satuanHitung(p: Product): string {
 }
 
 export default function Produk() {
-  const online = useOnline();
   const products = useLiveQuery(() => db.products.toArray(), [], [] as Product[]);
   const categories = useLiveQuery(() => db.categories.toArray(), [], []);
   const units = useLiveQuery(() => db.units.toArray(), [], []);
@@ -203,19 +201,30 @@ export default function Produk() {
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="min-w-0 text-lg font-semibold">Produk</h1>
-        <Button onClick={bukaTambah} disabled={!online}>
-          + Tambah Produk
-        </Button>
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <div className="min-w-0">
+          <h1 className="text-lg font-semibold tracking-tight text-slate-900">Produk</h1>
+          <p className="mt-0.5 text-xs text-slate-600">Master produk, satuan, harga jual, dan harga modal.</p>
+        </div>
+        <Button onClick={bukaTambah}>+ Tambah Produk</Button>
       </div>
 
-      {!online && <Alert tone="info">Ubah data produk memerlukan koneksi internet.</Alert>}
       {error && <Alert>{error}</Alert>}
 
-      <Card title={`Daftar Produk (${daftar.length})`}>
-        <div className="mb-3 max-w-sm">
+      <Card
+        padat
+        title={
+          <span className="flex items-center gap-2">
+            <span className="h-3.5 w-[3px] rounded-full bg-teal-700" />
+            Daftar Produk
+            <span className="rounded-full border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-slate-600">
+              {daftar.length}
+            </span>
+          </span>
+        }
+      >
+        <div className="border-b border-slate-100 px-3 py-2.5">
           <Input
             value={cari}
             onChange={(e) => {
@@ -223,12 +232,19 @@ export default function Produk() {
               setHalaman(1);
             }}
             placeholder="Cari nama / barcode / satuan…"
+            aria-label="Cari produk"
+            className="max-w-sm py-1.5 text-xs sm:text-sm"
           />
         </div>
         {/* Di HP daftar dibaca sebagai kartu supaya 7 kolom tabel tidak melebarkan halaman. */}
-        <ul className="space-y-2 md:hidden">
+        <ul className="space-y-1.5 p-2.5 md:hidden">
           {halamanIni.map((p) => (
-            <li key={p.id} className="min-w-0 rounded-md border border-slate-200 p-3">
+            <li
+              key={p.id}
+              className={`min-w-0 rounded-md border border-slate-200 border-l-[3px] bg-white p-2.5 ${
+                p.is_active ? 'border-l-teal-700/70' : 'border-l-slate-300'
+              }`}
+            >
               <div className="flex items-start justify-between gap-2">
                 <span className="min-w-0 break-words font-medium">{p.name}</span>
                 <span
@@ -248,23 +264,36 @@ export default function Produk() {
                   Satuan hitung: <b className="text-slate-700">{satuanHitung(p)}</b>
                 </span>
                 {p.izin_minus && (
-                  <span className="rounded-full bg-amber-50 px-2 py-0.5 text-amber-700">Boleh minus</span>
+                  <span className="rounded-full border border-accent-300 bg-accent-50 px-2 py-0.5 text-xs font-medium text-slate-900">
+                    Boleh minus
+                  </span>
                 )}
               </p>
               <ul className="mt-2 space-y-0.5">
                 {p.units.map((u) => (
-                  <li key={u.unit_id} className="text-xs">
-                    {u.unit_name} · isi {u.isi} · jual {rupiah(u.harga_jual)} · modal {rupiah(u.harga_modal)}
+                  <li key={u.unit_id} className="text-xs text-slate-600">
+                    <span className="font-medium text-slate-800">{u.unit_name}</span> · isi {u.isi} · jual{' '}
+                    <b className="font-bold tabular-nums text-slate-900">{rupiah(u.harga_jual)}</b> · modal{' '}
+                    <span className="tabular-nums">{rupiah(u.harga_modal)}</span>
                     {u.barcode ? ` · ${u.barcode}` : ''}
                   </li>
                 ))}
-                {!p.units.length && <li className="text-xs text-red-700">Belum ada satuan</li>}
+                {!p.units.length && (
+                  <li className="text-xs">
+                    <span className="rounded bg-accent-50 px-1.5 py-0.5 font-medium text-slate-900">Belum ada satuan</span>
+                  </li>
+                )}
               </ul>
-              <div className="mt-2 flex flex-wrap justify-end gap-2">
-                <Button variant="ghost" onClick={() => bukaEdit(p)} disabled={!online}>
+              <div className="mt-1.5 flex flex-wrap justify-end gap-1">
+                <Button variant="ghost" ukuran="sm" onClick={() => bukaEdit(p)}>
                   Ubah
                 </Button>
-                <Button variant="ghost" className="text-red-700" onClick={() => hapus(p)} disabled={!online}>
+                <Button
+                  variant="ghost"
+                  ukuran="sm"
+                  className="!text-red-600 hover:!bg-red-50 hover:!text-red-700"
+                  onClick={() => hapus(p)}
+                >
                   Nonaktifkan
                 </Button>
               </div>
@@ -275,37 +304,45 @@ export default function Produk() {
         <div className="tabel-scroll hidden md:block">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-slate-100 text-left text-xs uppercase text-slate-500">
-                <th className="py-2">Nama</th>
-                <th className="py-2">Kategori</th>
-                <th className="py-2">Base</th>
-                <th className="py-2">Satuan hitung</th>
-                <th className="py-2">Barcode</th>
-                <th className="py-2">Satuan</th>
-                <th className="py-2">Status</th>
-                <th className="py-2 text-right">Aksi</th>
+              <tr className="border-b border-slate-200 bg-slate-50/60 text-left text-[11px] uppercase tracking-wide text-slate-500">
+                <th className="px-3 py-2 font-semibold">Nama</th>
+                <th className="px-3 py-2 font-semibold">Kategori</th>
+                <th className="px-3 py-2 font-semibold">Base</th>
+                <th className="px-3 py-2 font-semibold">Satuan hitung</th>
+                <th className="px-3 py-2 font-semibold">Barcode</th>
+                <th className="px-3 py-2 font-semibold">Satuan</th>
+                <th className="px-3 py-2 font-semibold">Status</th>
+                <th className="px-3 py-2 text-right font-semibold">Aksi</th>
               </tr>
             </thead>
             <tbody>
               {halamanIni.map((p) => (
-                <tr key={p.id} className="border-b border-slate-50 align-top">
-                  <td className="min-w-0 break-words py-2 font-medium">{p.name}</td>
-                  <td className="py-2">{p.category_name ?? '-'}</td>
-                  <td className="py-2">{p.base_unit}</td>
-                  <td className="py-2">{satuanHitung(p)}</td>
-                  <td className="py-2 font-mono text-xs">{p.barcode ?? '-'}</td>
-                  <td className="py-2">
+                <tr key={p.id} className="border-b border-slate-100 align-top last:border-0 hover:bg-slate-50/60">
+                  <td className="min-w-0 break-words px-3 py-2 font-medium text-slate-800">{p.name}</td>
+                  <td className="px-3 py-2 text-xs text-slate-600">{p.category_name ?? '-'}</td>
+                  <td className="px-3 py-2 text-xs text-slate-600">{p.base_unit}</td>
+                  <td className="px-3 py-2 text-xs text-slate-600">{satuanHitung(p)}</td>
+                  <td className="px-3 py-2 font-mono text-[11px] text-slate-600">{p.barcode ?? '-'}</td>
+                  <td className="px-3 py-2">
                     <ul className="space-y-0.5">
                       {p.units.map((u) => (
-                        <li key={u.unit_id} className="text-xs">
-                          {u.unit_name} · isi {u.isi} · jual {rupiah(u.harga_jual)} · modal {rupiah(u.harga_modal)}
+                        <li key={u.unit_id} className="text-xs text-slate-600">
+                          <span className="font-medium text-slate-800">{u.unit_name}</span> · isi {u.isi} · jual{' '}
+                          <b className="font-bold tabular-nums text-slate-900">{rupiah(u.harga_jual)}</b> · modal{' '}
+                          <span className="tabular-nums">{rupiah(u.harga_modal)}</span>
                           {u.barcode ? ` · ${u.barcode}` : ''}
                         </li>
                       ))}
-                      {!p.units.length && <li className="text-xs text-red-700">Belum ada satuan</li>}
+                      {!p.units.length && (
+                        <li className="text-xs">
+                          <span className="rounded bg-accent-50 px-1.5 py-0.5 font-medium text-slate-900">
+                            Belum ada satuan
+                          </span>
+                        </li>
+                      )}
                     </ul>
                   </td>
-                  <td className="py-2">
+                  <td className="px-3 py-2">
                     <div className="flex flex-wrap items-center gap-1">
                       <span
                         className={`rounded-full px-2 py-0.5 text-xs ${
@@ -315,17 +352,22 @@ export default function Produk() {
                         {p.is_active ? 'Aktif' : 'Nonaktif'}
                       </span>
                       {p.izin_minus && (
-                        <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs text-amber-700">
+                        <span className="rounded-full border border-accent-300 bg-accent-50 px-2 py-0.5 text-xs font-medium text-slate-900">
                           Boleh minus
                         </span>
                       )}
                     </div>
                   </td>
-                  <td className="whitespace-nowrap py-2 text-right">
-                    <Button variant="ghost" onClick={() => bukaEdit(p)} disabled={!online}>
+                  <td className="whitespace-nowrap px-3 py-2 text-right">
+                    <Button variant="ghost" ukuran="sm" onClick={() => bukaEdit(p)}>
                       Ubah
                     </Button>
-                    <Button variant="ghost" className="text-red-700" onClick={() => hapus(p)} disabled={!online}>
+                    <Button
+                      variant="ghost"
+                      ukuran="sm"
+                      className="!text-red-600 hover:!bg-red-50 hover:!text-red-700"
+                      onClick={() => hapus(p)}
+                    >
                       Nonaktifkan
                     </Button>
                   </td>
@@ -471,7 +513,7 @@ export default function Produk() {
                     <Button
                       type="button"
                       variant="ghost"
-                      className="text-red-700"
+                      className="!text-red-600 hover:!bg-red-50 hover:!text-red-700"
                       onClick={() => setBaris((prev) => prev.filter((_, x) => x !== i))}
                       disabled={baris.length <= 1}
                     >
@@ -481,9 +523,8 @@ export default function Produk() {
                 </div>
               ))}
             </div>
-            <p className="mt-2 text-xs text-slate-500">
-              Isi = jumlah satuan dasar dalam satu satuan ini. Contoh: dus isi 40 pcs → isi 40. Harga tiap satuan
-              diinput manual (tidak diturunkan otomatis).
+            <p className="mt-2 text-[11px] text-slate-500">
+              Isi = jumlah satuan dasar per satuan ini (mis. dus isi 40 pcs → isi 40).
             </p>
           </div>
 

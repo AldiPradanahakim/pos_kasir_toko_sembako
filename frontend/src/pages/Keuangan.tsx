@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
 import { Alert, Button, Card, Input, InputUang, Kosong, Label, Modal, Select, Stat } from '../components/ui';
 import { formatTanggal, parseUang, rupiah, tanggalLokal } from '../lib/format';
-import { useOnline } from '../lib/useOnline';
 import type { CashFlowKategori } from '../types';
 
 /** Baris kas seperti yang dikirim server (kolom `keterangan`, bukan `note`). */
@@ -94,8 +93,6 @@ const namaKategori = (k: CashFlowKategori): string => {
 const totalKategori = (k: CashFlowKategori): number => Number(k.total ?? k.jumlah ?? 0) || 0;
 
 export default function Keuangan() {
-  const online = useOnline();
-
   const [dari, setDari] = useState(tanggalLokal());
   const [sampai, setSampai] = useState(tanggalLokal());
   const [tipe, setTipe] = useState('');
@@ -154,8 +151,8 @@ export default function Keuangan() {
   }, [dari, sampai, tipe, kategori]);
 
   useEffect(() => {
-    if (online) void muat();
-  }, [muat, online]);
+    void muat();
+  }, [muat]);
 
   const totalMasuk = rows.filter((r) => r.tipe === 'masuk').reduce((s, r) => s + (Number(r.jumlah) || 0), 0);
   const totalKeluar = rows.filter((r) => r.tipe === 'keluar').reduce((s, r) => s + (Number(r.jumlah) || 0), 0);
@@ -268,28 +265,35 @@ export default function Keuangan() {
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-lg font-semibold">Keuangan</h1>
-        <Button onClick={bukaTambah} disabled={!online}>
-          + Catat Arus Kas
-        </Button>
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <div className="min-w-0">
+          <h1 className="text-lg font-semibold tracking-tight text-slate-900">Keuangan</h1>
+          <p className="mt-0.5 text-xs text-slate-600">Catat kas masuk dan keluar, di luar transaksi penjualan.</p>
+        </div>
+        <Button onClick={bukaTambah}>+ Catat Arus Kas</Button>
       </div>
 
-      {!online && <Alert tone="info">Arus kas hanya bisa dibuka dan diubah saat online.</Alert>}
       {error && <Alert>{error}</Alert>}
 
-      <Card title="Filter">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
-          <div>
+      <Card
+        title={
+          <span className="flex items-center gap-2">
+            <span className="h-3.5 w-[3px] rounded-full bg-teal-700" />
+            Filter
+          </span>
+        }
+      >
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-2 xl:grid-cols-5 xl:items-end">
+          <div className="min-w-0">
             <Label>Dari tanggal</Label>
             <Input type="date" value={dari} onChange={(e) => setDari(e.target.value)} />
           </div>
-          <div>
+          <div className="min-w-0">
             <Label>Sampai tanggal</Label>
             <Input type="date" value={sampai} onChange={(e) => setSampai(e.target.value)} />
           </div>
-          <div>
+          <div className="min-w-0">
             <Label>Tipe</Label>
             <Select value={tipe} onChange={(e) => setTipe(e.target.value)}>
               <option value="">Semua</option>
@@ -297,7 +301,7 @@ export default function Keuangan() {
               <option value="keluar">Keluar</option>
             </Select>
           </div>
-          <div>
+          <div className="min-w-0">
             <Label>Kategori</Label>
             <Select value={kategori} onChange={(e) => setKategori(e.target.value)}>
               <option value="">Semua kategori</option>
@@ -308,8 +312,8 @@ export default function Keuangan() {
               ))}
             </Select>
           </div>
-          <div className="flex items-end">
-            <Button className="w-full" onClick={() => void muat()} disabled={!online || memuat}>
+          <div className="col-span-2 flex items-end xl:col-span-1">
+            <Button className="w-full" onClick={() => void muat()} disabled={memuat}>
               {memuat ? 'Memuat…' : 'Tampilkan'}
             </Button>
           </div>
@@ -317,58 +321,93 @@ export default function Keuangan() {
       </Card>
 
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Stat label="Saldo awal" nilai={rupiah(saldoAwal)} hint="sebelum tanggal dari" />
-        <Stat label="Kas masuk" nilai={rupiah(masuk)} tone="hijau" />
-        <Stat label="Kas keluar" nilai={rupiah(keluar)} tone="merah" />
-        <Stat label="Saldo akhir" nilai={rupiah(saldoAkhir)} tone={saldoAkhir < 0 ? 'merah' : 'netral'} />
+        <Stat
+          label="Saldo awal"
+          nilai={rupiah(saldoAwal)}
+          hint="sebelum tanggal dari"
+          className="border-l-[3px] border-l-slate-400"
+        />
+        <Stat label="Kas masuk" nilai={rupiah(masuk)} tone="hijau" className="border-l-[3px] border-l-teal-700" />
+        <Stat label="Kas keluar" nilai={rupiah(keluar)} tone="kuning" className="border-l-[3px] border-l-accent-500" />
+        <Stat
+          label="Saldo akhir"
+          nilai={rupiah(saldoAkhir)}
+          tone={saldoAkhir < 0 ? 'kuning' : 'netral'}
+          className={`border-l-[3px] ${saldoAkhir < 0 ? 'border-l-accent-500' : 'border-l-teal-700'}`}
+        />
       </div>
 
       {rincian.length > 0 && (
-        <Card title="Rincian per Kategori">
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        <Card
+          title={
+            <span className="flex items-center gap-2">
+              <span className="h-3.5 w-[3px] rounded-full bg-accent-500" />
+              Rincian per Kategori
+            </span>
+          }
+        >
+          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
             {rincian.map((k, i) => (
               <div
                 key={`${namaKategori(k)}-${i}`}
-                className="flex items-center justify-between gap-2 rounded-md border border-slate-200 px-3 py-2"
+                className="flex items-center justify-between gap-2 rounded-md border border-slate-200 bg-slate-50/60 px-2.5 py-2"
               >
-                <span className="min-w-0 truncate text-sm">
+                <span className="min-w-0 truncate text-xs text-slate-700">
                   {namaKategori(k)}
-                  {k.tipe ? ` · ${k.tipe === 'masuk' ? 'masuk' : 'keluar'}` : ''}
+                  {k.tipe ? (
+                    <span className="ml-1 text-[10px] text-slate-500">
+                      {k.tipe === 'masuk' ? '· masuk' : '· keluar'}
+                    </span>
+                  ) : null}
                 </span>
-                <span className="shrink-0 text-sm font-semibold">{rupiah(totalKategori(k))}</span>
+                <span className="shrink-0 text-xs font-semibold tabular-nums text-slate-900">
+                  {rupiah(totalKategori(k))}
+                </span>
               </div>
             ))}
           </div>
         </Card>
       )}
 
-      <Card title={`Arus Kas (${barisSaring.length})`}>
-        <p className="mb-3 text-xs text-slate-500">
-          Saldo berjalan dihitung urut dari tanggal paling awal pada rentang ini. Baris bertanda "Otomatis" lahir dari
-          penjualan, pembelian, atau retur, dan hanya bisa diubah lewat transaksinya.
-        </p>
-
-        <div className="mb-3">
+      <Card
+        padat
+        title={
+          <span className="flex items-center gap-2">
+            <span className="h-3.5 w-[3px] rounded-full bg-teal-700" />
+            Arus Kas
+            <span className="rounded-full border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-slate-600">
+              {barisSaring.length}
+            </span>
+          </span>
+        }
+      >
+        <div className="border-b border-slate-100 px-3 py-2.5">
           <Input
             type="search"
             value={cari}
             onChange={(e) => setCari(e.target.value)}
             placeholder="Keterangan atau kategori…"
             aria-label="Cari arus kas"
+            className="min-h-sentuh max-w-sm py-1.5 text-xs sm:text-sm"
           />
         </div>
 
         {/* HP: satu kartu per entri supaya tidak perlu menggeser tabel. */}
-        <div className="space-y-2 md:hidden">
+        <div className="space-y-1.5 p-2.5 md:hidden">
           {barisSaring.map(({ r, saldo }) => (
-            <div key={r.id} className="rounded-md border border-slate-200 p-3">
+            <div
+              key={r.id}
+              className={`min-w-0 rounded-md border border-slate-200 border-l-[3px] bg-white p-2.5 ${
+                r.tipe === 'masuk' ? 'border-l-teal-700/70' : 'border-l-accent-500'
+              }`}
+            >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="truncate text-sm font-medium">{r.kategori || 'Tanpa kategori'}</p>
                   <p className="text-xs text-slate-500">{formatTanggal(r.tanggal)}</p>
                   {r.keterangan && <p className="mt-0.5 text-xs text-slate-500">{r.keterangan}</p>}
                 </div>
-                <p className={`shrink-0 text-sm font-semibold ${r.tipe === 'masuk' ? 'text-teal-700' : 'text-red-700'}`}>
+                <p className={`shrink-0 text-sm font-semibold tabular-nums ${r.tipe === 'masuk' ? 'text-teal-700' : 'text-slate-900'}`}>
                   {r.tipe === 'masuk' ? '+' : '−'}
                   {rupiah(r.jumlah)}
                 </p>
@@ -381,15 +420,14 @@ export default function Keuangan() {
                   </span>
                 ) : (
                   <div className="flex gap-1">
-                    <Button variant="ghost" ukuran="sm" onClick={() => bukaEdit(r)} disabled={!online}>
+                    <Button variant="ghost" ukuran="sm" onClick={() => bukaEdit(r)}>
                       Ubah
                     </Button>
                     <Button
                       variant="ghost"
                       ukuran="sm"
-                      className="text-red-700"
+                      className="!text-red-600 hover:!bg-red-50 hover:!text-red-700"
                       onClick={() => void hapus(r)}
-                      disabled={!online}
                     >
                       Hapus
                     </Button>
@@ -404,57 +442,64 @@ export default function Keuangan() {
         <div className="tabel-scroll hidden md:block">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-slate-100 text-left text-xs uppercase text-slate-500">
-                <th className="py-2 pr-3">Tanggal</th>
-                <th className="py-2 pr-3">Tipe</th>
-                <th className="py-2 pr-3">Kategori</th>
-                <th className="py-2 pr-3 text-right">Jumlah</th>
-                <th className="py-2 pr-3 text-right">Saldo</th>
-                <th className="py-2 pr-3">Catatan</th>
-                <th className="py-2 text-right">Aksi</th>
+              <tr className="border-b border-slate-200 bg-slate-50/60 text-left text-[11px] uppercase tracking-wide text-slate-500">
+                <th className="px-3 py-2 font-semibold">Tanggal</th>
+                <th className="px-3 py-2 font-semibold">Tipe</th>
+                <th className="px-3 py-2 font-semibold">Kategori</th>
+                <th className="px-3 py-2 text-right font-semibold">Jumlah</th>
+                <th className="px-3 py-2 text-right font-semibold">Saldo</th>
+                <th className="px-3 py-2 font-semibold">Catatan</th>
+                <th className="px-3 py-2 text-right font-semibold">Aksi</th>
               </tr>
             </thead>
             <tbody>
               {barisSaring.map(({ r, saldo }) => (
-                <tr key={r.id} className="border-b border-slate-50">
-                  <td className="whitespace-nowrap py-2 pr-3">{formatTanggal(r.tanggal)}</td>
-                  <td className="py-2 pr-3">
+                <tr key={r.id} className="border-b border-slate-100 last:border-0 hover:bg-slate-50/60">
+                  <td className="whitespace-nowrap px-3 py-2 text-xs tabular-nums text-slate-600">
+                    {formatTanggal(r.tanggal)}
+                  </td>
+                  <td className="px-3 py-2">
                     <span
-                      className={`rounded-full px-2 py-0.5 text-xs ${
-                        r.tipe === 'masuk' ? 'bg-teal-50 text-teal-700' : 'bg-red-100 text-red-700'
+                      className={`rounded-full border px-1.5 py-0.5 text-[10px] font-medium ${
+                        r.tipe === 'masuk'
+                          ? 'border-teal-200 bg-teal-50 text-teal-800'
+                          : 'border-accent-300 bg-accent-50 text-slate-900'
                       }`}
                     >
                       {r.tipe === 'masuk' ? 'Masuk' : 'Keluar'}
                     </span>
                   </td>
-                  <td className="py-2 pr-3">{r.kategori || 'Tanpa kategori'}</td>
-                  <td className={`py-2 pr-3 text-right ${r.tipe === 'masuk' ? 'text-teal-700' : 'text-red-700'}`}>
+                  <td className="px-3 py-2 font-medium text-slate-800">{r.kategori || 'Tanpa kategori'}</td>
+                  <td
+                    className={`px-3 py-2 text-right font-semibold tabular-nums ${
+                      r.tipe === 'masuk' ? 'text-teal-700' : 'text-slate-900'
+                    }`}
+                  >
                     {r.tipe === 'masuk' ? '+' : '−'}
                     {rupiah(r.jumlah)}
                   </td>
-                  <td className="py-2 pr-3 text-right">{rupiah(saldo)}</td>
-                  <td className="py-2 pr-3">
+                  <td className="px-3 py-2 text-right tabular-nums text-slate-700">{rupiah(saldo)}</td>
+                  <td className="px-3 py-2 text-xs text-slate-600">
                     {r.keterangan ?? '-'}
                     {r.ref_type && (
-                      <span className="ml-1 rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">
+                      <span className="ml-1 rounded-full border border-slate-200 bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600">
                         Otomatis · {LABEL_REF[r.ref_type] ?? r.ref_type}
                       </span>
                     )}
                   </td>
-                  <td className="whitespace-nowrap py-2 text-right">
+                  <td className="whitespace-nowrap px-3 py-2 text-right">
                     {r.ref_type ? (
-                      <span className="text-xs text-slate-500">-</span>
+                      <span className="text-xs text-slate-400">-</span>
                     ) : (
                       <>
-                        <Button variant="ghost" ukuran="sm" onClick={() => bukaEdit(r)} disabled={!online}>
+                        <Button variant="ghost" ukuran="sm" onClick={() => bukaEdit(r)}>
                           Ubah
                         </Button>
                         <Button
                           variant="ghost"
                           ukuran="sm"
-                          className="text-red-700"
+                          className="!text-red-600 hover:!bg-red-50 hover:!text-red-700"
                           onClick={() => void hapus(r)}
-                          disabled={!online}
                         >
                           Hapus
                         </Button>
@@ -466,16 +511,16 @@ export default function Keuangan() {
             </tbody>
             {barisSaring.length > 0 && (
               <tfoot>
-                <tr className="border-t border-slate-200 font-semibold">
-                  <td className="py-2 pr-3" colSpan={3}>
+                <tr className="border-t border-slate-200 bg-slate-50 font-bold text-slate-900 print:bg-transparent">
+                  <td className="px-3 py-2" colSpan={3}>
                     TOTAL ({barisSaring.length} entri)
                   </td>
-                  <td className="whitespace-nowrap py-2 pr-3 text-right">
+                  <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">
                     <span className="text-teal-700">+{rupiah(masukTampil)}</span>
-                    <span className="px-1 text-slate-500">/</span>
-                    <span className="text-red-700">−{rupiah(keluarTampil)}</span>
+                    <span className="px-1 text-slate-400">/</span>
+                    <span className="text-slate-900">−{rupiah(keluarTampil)}</span>
                   </td>
-                  <td className="py-2 pr-3 text-right">{rupiah(saldoAkhir)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{rupiah(saldoAkhir)}</td>
                   <td colSpan={2} />
                 </tr>
               </tfoot>

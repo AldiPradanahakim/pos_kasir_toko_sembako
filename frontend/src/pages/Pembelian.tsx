@@ -7,7 +7,7 @@ import Pagination, { potongHalaman } from '../components/Pagination';
 import { Alert, Button, Card, Input, Kosong, Label, Modal, Select, Stat } from '../components/ui';
 import { bacaSettings, db } from '../db';
 import { formatTanggal, formatTanggalJam, parseUang, tanggalLokal } from '../lib/format';
-import { useOnline } from '../lib/useOnline';
+import { cetakHalaman } from '../lib/print';
 import { useAuth } from '../store';
 import type { Product, Purchase } from '../types';
 
@@ -68,7 +68,6 @@ export default function Pembelian() {
    * server menegakkan hal yang sama (DELETE /purchases butuh superadmin).
    */
   const superadmin = useAuth((st) => st.user?.role) === 'superadmin';
-  const online = useOnline();
   const products = useLiveQuery(() => db.products.toArray(), [], [] as Product[]);
   const setting = useLiveQuery(() => bacaSettings(), []);
 
@@ -121,8 +120,8 @@ export default function Pembelian() {
   }, [dari, sampai]);
 
   useEffect(() => {
-    if (online) void muat();
-  }, [muat, online]);
+    void muat();
+  }, [muat]);
 
   // Pembelian dicatat tanpa harga: yang bisa direkap hanya jumlah nota dan jumlah barang.
   const totalItem = rows.reduce((s, r) => s + (Number(r.items_count) || 0), 0);
@@ -178,7 +177,7 @@ export default function Pembelian() {
     setSaranPesan('');
     try {
       await api.unduh(`/reports/purchase-suggestions.csv?hari=${saran.hari}&ambang=${saran.ambang}`, 'saran-pembelian.csv');
-      setSaranPesan('Berkas saran-pembelian.csv berhasil diunduh.');
+      setSaranPesan('Berkas saran-pembelian.csv disimpan/diunduh.');
     } catch (e) {
       setSaranError(e instanceof Error ? e.message : 'Gagal mengunduh berkas');
     }
@@ -279,34 +278,44 @@ export default function Pembelian() {
     <div className="space-y-4">
       {/* Seluruh tampilan layar disembunyikan saat mencetak; yang tercetak hanya daftar saran
           di bawah (`.area-laporan`), sama seperti mekanisme cetak di halaman Struk/Laporan. */}
-      <div className="no-print space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h1 className="text-lg font-semibold">Pembelian</h1>
+      <div className="no-print space-y-3">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div className="min-w-0">
+            <h1 className="text-lg font-semibold tracking-tight text-slate-900">Pembelian</h1>
+            <p className="mt-0.5 text-xs text-slate-600">Catat barang masuk dari supplier (tanpa harga).</p>
+          </div>
           <div className="flex flex-wrap gap-2">
-            <Link to="/stok/scan">
-              <Button variant="secondary">Scan struk supplier</Button>
+            <Link
+              to="/stok/scan"
+              className="inline-flex min-h-sentuh items-center justify-center rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 transition hover:border-slate-400 hover:bg-slate-50"
+            >
+              Scan struk supplier
             </Link>
-            <Button onClick={bukaTambah} disabled={!online}>
-              + Pembelian Baru
-            </Button>
+            <Button onClick={bukaTambah}>+ Pembelian Baru</Button>
           </div>
         </div>
 
-        {!online && <Alert tone="info">Data pembelian hanya bisa dibuka dan diubah saat online.</Alert>}
         {error && <Alert>{error}</Alert>}
 
-        <Card title="Filter">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div>
+        <Card
+          title={
+            <span className="flex items-center gap-2">
+              <span className="h-3.5 w-[3px] rounded-full bg-teal-700" />
+              Filter
+            </span>
+          }
+        >
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+            <div className="min-w-0">
               <Label>Dari tanggal</Label>
               <Input type="date" value={dari} onChange={(e) => setDari(e.target.value)} />
             </div>
-            <div>
+            <div className="min-w-0">
               <Label>Sampai tanggal</Label>
               <Input type="date" value={sampai} onChange={(e) => setSampai(e.target.value)} />
             </div>
-            <div className="flex items-end">
-              <Button className="w-full" onClick={() => void muat()} disabled={!online || memuat}>
+            <div className="col-span-2 flex items-end sm:col-span-1">
+              <Button className="w-full sm:w-auto" onClick={() => void muat()} disabled={memuat}>
                 {memuat ? 'Memuat…' : 'Tampilkan'}
               </Button>
             </div>
@@ -314,51 +323,69 @@ export default function Pembelian() {
         </Card>
 
         <div className="grid grid-cols-2 gap-2">
-          <Stat label="Jumlah nota" nilai={rows.length.toLocaleString('id-ID')} />
-          <Stat label="Jumlah item" nilai={totalItem.toLocaleString('id-ID')} tone="kuning" />
+          <Stat
+            label="Jumlah nota"
+            nilai={rows.length.toLocaleString('id-ID')}
+            className="border-l-[3px] border-l-teal-700"
+          />
+        <Stat
+          label="Jumlah item"
+          nilai={totalItem.toLocaleString('id-ID')}
+          tone="kuning"
+          className="border-l-[3px] border-l-accent-500"
+        />
         </div>
 
-        <Card title={`Daftar Pembelian (${rowsTampil.length})`}>
-          <p className="mb-3 text-xs text-slate-500">
-            Pembelian dicatat tanpa harga: cukup nama barang dan jumlahnya. Stok produk bertambah otomatis di server
-            saat pembelian disimpan. Gunakan "Scan struk supplier" untuk mengisi item dari foto struk.
-          </p>
-
+        <Card
+          padat
+          title={
+            <span className="flex items-center gap-2">
+              <span className="h-3.5 w-[3px] rounded-full bg-teal-700" />
+              Daftar Pembelian
+              <span className="rounded-full border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-slate-600">
+                {rowsTampil.length}
+              </span>
+            </span>
+          }
+        >
           {rows.length > 0 && (
-            <div className="mb-3">
+            <div className="border-b border-slate-100 px-3 py-2.5">
               <Input
                 type="search"
                 value={cariBeli}
                 onChange={(e) => setCariBeli(e.target.value)}
-                placeholder="Cari supplier, tanggal, atau jumlah item…"
+                placeholder="Cari supplier, tanggal, jumlah item…"
                 aria-label="Cari pembelian"
+                className="min-h-sentuh max-w-sm py-1.5 text-xs sm:text-sm"
               />
             </div>
           )}
 
           {/* HP: kartu per nota. */}
-          <div className="space-y-2 md:hidden">
+          <div className="space-y-1.5 p-2.5 md:hidden">
             {rowsTampil.map((r) => (
-              <div key={r.id} className="rounded-md border border-slate-200 p-3">
+              <div
+                key={r.id}
+                className="min-w-0 rounded-md border border-slate-200 border-l-[3px] border-l-teal-700/70 bg-white p-2.5"
+              >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium">{r.supplier || 'Tanpa supplier'}</p>
                     <p className="text-xs text-slate-500">{formatTanggal(r.tanggal)}</p>
                     {r.note && <p className="mt-0.5 text-xs text-slate-500">{r.note}</p>}
                   </div>
-                  <p className="shrink-0 text-sm font-semibold">{r.items_count ?? 0} item</p>
+                  <p className="shrink-0 text-sm font-semibold tabular-nums text-slate-900">{r.items_count ?? 0} item</p>
                 </div>
-                <div className="mt-2 flex items-center justify-end gap-1">
-                  <Button variant="ghost" ukuran="sm" onClick={() => void bukaDetail(r.id)} disabled={!online}>
+                <div className="mt-1.5 flex items-center justify-end gap-1">
+                  <Button variant="ghost" ukuran="sm" onClick={() => void bukaDetail(r.id)}>
                     Detail
                   </Button>
                   {superadmin && (
                     <Button
                       variant="ghost"
                       ukuran="sm"
-                      className="text-red-700"
+                      className="!text-red-600 hover:!bg-red-50 hover:!text-red-700"
                       onClick={() => void hapus(r)}
-                      disabled={!online}
                     >
                       Hapus
                     </Button>
@@ -372,32 +399,33 @@ export default function Pembelian() {
           <div className="tabel-scroll hidden md:block">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-slate-100 text-left text-xs uppercase text-slate-500">
-                  <th className="py-2 pr-3">Tanggal</th>
-                  <th className="py-2 pr-3">Supplier</th>
-                  <th className="py-2 pr-3 text-right">Item</th>
-                  <th className="py-2 pr-3">Catatan</th>
-                  <th className="py-2 text-right">Aksi</th>
+                <tr className="border-b border-slate-200 bg-slate-50/60 text-left text-[11px] uppercase tracking-wide text-slate-500">
+                  <th className="px-3 py-2 font-semibold">Tanggal</th>
+                  <th className="px-3 py-2 font-semibold">Supplier</th>
+                  <th className="px-3 py-2 text-right font-semibold">Item</th>
+                  <th className="px-3 py-2 font-semibold">Catatan</th>
+                  <th className="px-3 py-2 text-right font-semibold">Aksi</th>
                 </tr>
               </thead>
               <tbody>
                 {rowsTampil.map((r) => (
-                  <tr key={r.id} className="border-b border-slate-50">
-                    <td className="whitespace-nowrap py-2 pr-3">{formatTanggal(r.tanggal)}</td>
-                    <td className="py-2 pr-3">{r.supplier || 'Tanpa supplier'}</td>
-                    <td className="py-2 pr-3 text-right">{r.items_count ?? '-'}</td>
-                    <td className="py-2 pr-3">{r.note ?? '-'}</td>
-                    <td className="whitespace-nowrap py-2 text-right">
-                      <Button variant="ghost" ukuran="sm" onClick={() => void bukaDetail(r.id)} disabled={!online}>
+                  <tr key={r.id} className="border-b border-slate-100 last:border-0 hover:bg-slate-50/60">
+                    <td className="whitespace-nowrap px-3 py-2 text-xs tabular-nums text-slate-600">
+                      {formatTanggal(r.tanggal)}
+                    </td>
+                    <td className="px-3 py-2 font-medium text-slate-800">{r.supplier || 'Tanpa supplier'}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{r.items_count ?? '-'}</td>
+                    <td className="px-3 py-2 text-xs text-slate-600">{r.note ?? '-'}</td>
+                    <td className="whitespace-nowrap px-3 py-2 text-right">
+                      <Button variant="ghost" ukuran="sm" onClick={() => void bukaDetail(r.id)}>
                         Detail
                       </Button>
                       {superadmin && (
                         <Button
                           variant="ghost"
                           ukuran="sm"
-                          className="text-red-700"
+                          className="!text-red-600 hover:!bg-red-50 hover:!text-red-700"
                           onClick={() => void hapus(r)}
-                          disabled={!online}
                         >
                           Hapus
                         </Button>
@@ -408,11 +436,11 @@ export default function Pembelian() {
               </tbody>
               {rowsTampil.length > 0 && (
                 <tfoot>
-                  <tr className="border-t border-slate-200 font-semibold">
-                    <td className="py-2 pr-3" colSpan={2}>
+                  <tr className="border-t border-slate-200 bg-slate-50 font-semibold">
+                    <td className="px-3 py-2" colSpan={2}>
                       TOTAL
                     </td>
-                    <td className="py-2 pr-3 text-right">
+                    <td className="px-3 py-2 text-right tabular-nums">
                       {rowsTampil.reduce((s, r) => s + (Number(r.items_count) || 0), 0).toLocaleString('id-ID')}
                     </td>
                     <td colSpan={2} />
@@ -429,14 +457,16 @@ export default function Pembelian() {
           ) : null}
         </Card>
 
-        <Card title="Saran Pembelian">
-          <p className="mb-3 text-xs text-slate-500">
-            Saran dihitung dari penjualan pada jendela analisis dan target hari persediaan. Hasilnya bisa dicetak
-            sebagai daftar belanja atau diunduh sebagai CSV.
-          </p>
-
-          <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-3">
-            <div>
+        <Card
+          title={
+            <span className="flex items-center gap-2">
+              <span className="h-3.5 w-[3px] rounded-full bg-accent-500" />
+              Saran Pembelian
+            </span>
+          }
+        >
+          <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-3">
+            <div className="min-w-0">
               <Label>Jendela penjualan</Label>
               <Select value={saranHari} onChange={(e) => setSaranHari(e.target.value)}>
                 {PILIHAN_HARI.map((n) => (
@@ -446,7 +476,7 @@ export default function Pembelian() {
                 ))}
               </Select>
             </div>
-            <div>
+            <div className="min-w-0">
               <Label>Target persediaan</Label>
               <Select value={saranAmbang} onChange={(e) => setSaranAmbang(e.target.value)}>
                 {PILIHAN_AMBANG.map((n) => (
@@ -456,14 +486,14 @@ export default function Pembelian() {
                 ))}
               </Select>
             </div>
-            <div>
-              <Button className="w-full" onClick={() => void muatSaran()} disabled={!online || saranMemuat}>
+            <div className="col-span-2 sm:col-span-1">
+              <Button className="w-full" onClick={() => void muatSaran()} disabled={saranMemuat}>
                 {saranMemuat ? 'Memuat…' : 'Muat Saran'}
               </Button>
             </div>
           </div>
 
-          <div className="mt-3 space-y-3">
+          <div className="mt-2.5 space-y-2.5">
             {saranError && <Alert>{saranError}</Alert>}
             {saranPesan && <Alert tone="sukses">{saranPesan}</Alert>}
 
@@ -474,10 +504,10 @@ export default function Pembelian() {
             ) : (
               <>
                 <div className="flex flex-wrap gap-2">
-                  <Button variant="secondary" onClick={() => window.print()}>
+                  <Button variant="secondary" onClick={() => void cetakHalaman()}>
                     Cetak Saran
                   </Button>
-                  <Button variant="secondary" onClick={() => void unduhSaran()} disabled={!online}>
+                  <Button variant="secondary" onClick={() => void unduhSaran()}>
                     Unduh CSV
                   </Button>
                 </div>
@@ -590,8 +620,7 @@ export default function Pembelian() {
         <Modal open={buka} title="Pembelian Baru" onClose={() => setBuka(false)} width="max-w-4xl" tinggiPenuh>
           <form onSubmit={simpanBeli} className="space-y-3">
             <Alert tone="info">
-              Cukup isi barang dan jumlahnya, karena pembelian tidak memakai harga. Stok produk bertambah otomatis di server
-              setelah pembelian disimpan.
+              Pembelian tanpa harga. Stok produk bertambah otomatis setelah disimpan.
             </Alert>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -659,7 +688,7 @@ export default function Pembelian() {
                         <Button
                           type="button"
                           variant="ghost"
-                          className="w-full text-red-700"
+                          className="w-full !text-red-600 hover:!bg-red-50 hover:!text-red-700"
                           onClick={() => setBaris((prev) => prev.filter((_, x) => x !== i))}
                           disabled={baris.length <= 1}
                           aria-label={`Hapus baris ${i + 1}`}
@@ -710,7 +739,39 @@ export default function Pembelian() {
                   aria-label="Cari barang di rincian pembelian"
                 />
               )}
-              <div className="tabel-scroll">
+              {itemTampil.length > 0 && (
+                <>
+                  {/* HP: kartu per item supaya nama dan qty tetap terbaca. */}
+                  <ul className="space-y-2 md:hidden">
+                    {itemTampil.map((it, i) => (
+                      <li key={it.id ?? i} className="min-w-0 rounded-md border border-slate-200 p-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <p className="min-w-0 break-words text-sm font-medium">
+                            {it.product_name ?? `#${it.product_id}`}
+                          </p>
+                          <p className="shrink-0 text-sm font-semibold">
+                            {it.qty.toLocaleString('id-ID')} {it.unit_name ?? ''}
+                          </p>
+                        </div>
+                        <p className="mt-1 text-xs text-slate-600">
+                          Qty dasar {(it.qty * (it.isi_snapshot ?? 1)).toLocaleString('id-ID')}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="mt-2 flex items-center justify-between rounded-md bg-slate-50 px-3 py-2 text-sm font-semibold md:hidden">
+                    <span>TOTAL</span>
+                    <span>
+                      {itemTampil.reduce((s, it) => s + it.qty, 0).toLocaleString('id-ID')} qty ·{' '}
+                      {itemTampil
+                        .reduce((s, it) => s + it.qty * (it.isi_snapshot ?? 1), 0)
+                        .toLocaleString('id-ID')}{' '}
+                      dasar
+                    </span>
+                  </div>
+                </>
+              )}
+              <div className="tabel-scroll hidden md:block">
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-slate-100 text-left text-xs uppercase text-slate-500">
@@ -752,7 +813,7 @@ export default function Pembelian() {
                 </table>
               </div>
               {!detail.items?.length ? (
-                <Kosong>Rincian item tidak dikirim server.</Kosong>
+                <Kosong>Rincian item tidak tersedia.</Kosong>
               ) : !itemTampil.length ? (
                 <Kosong>Tidak ada barang yang cocok dengan pencarian "{cariItem.trim()}".</Kosong>
               ) : null}
@@ -785,7 +846,7 @@ export default function Pembelian() {
             </thead>
             <tbody>
               {saran.items.map((it) => (
-                <tr key={it.product_id} className="border-b border-slate-300">
+                <tr key={it.product_id} className="border-b border-black">
                   <td className="py-2 pr-3">{it.nama}</td>
                   <td className="py-2 pr-3 text-right font-semibold">{it.saran_qty}</td>
                   <td className="py-2 pr-3">{it.satuan_hitung}</td>

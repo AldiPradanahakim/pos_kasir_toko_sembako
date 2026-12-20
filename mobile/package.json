@@ -1,0 +1,21 @@
+{
+  "name": "pos-hakim-mobile",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Pembungkus Android/iOS untuk aplikasi kasir Toko Hakim (Capacitor)",
+  "scripts": {
+    "www": "node scripts/siapkan-www.mjs",
+    "build:web": "npm --prefix ../frontend run build && npm run www",
+    "sync": "npm run build:web && cap sync android",
+    "apk": "npm run sync && cd android && gradlew.bat assembleDebug -q",
+    "apk:release": "npm run sync && cd android && gradlew.bat assembleRelease -q",
+    "buka": "cap open android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.6.11",
+    "@capacitor/core": "^7.6.11"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.6.11"
+  }
+}

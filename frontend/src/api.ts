@@ -1,125 +1,283 @@
+import {
+  hapusMasterLokal,
+  hapusProdukLokal,
+  listAliasesLokal,
+  listMovementsLokal,
+  listProductsLokal,
+  listStockOpnamesLokal,
+  LocalError,
+  patchProdukLokal,
+  simpanMasterLokal,
+  simpanPenjualanLokal,
+  simpanProdukLokal,
+  simpanStockOpnameLokal,
+  tambahStokBulkLokal,
+  tambahStokLokal,
+} from './lib/localRepo';
+import {
+  ambilSettingsLokal,
+  detailPurchaseLokal,
+  detailSaleByUuidLokal,
+  detailSaleLokal,
+  detailShiftLokal,
+  hapusCashFlowLokal,
+  hapusPurchaseLokal,
+  hapusReturnLokal,
+  hapusSaleLokal,
+  hapusUserLokal,
+  listAuditLogsLokal,
+  listCashFlowsLokal,
+  listCustomersLokal,
+  listPurchasesLokal,
+  listReturnsLokal,
+  listSalesLokal,
+  listShiftsLokal,
+  listUsersLokal,
+  nonaktifkanCustomerLokal,
+  purgeSalesLokal,
+  siapkanDataLokal,
+  simpanCashFlowLokal,
+  simpanCustomerLokal,
+  simpanPurchaseLokal,
+  simpanReturnLokal,
+  simpanSettingsApiLokal,
+  simpanUserLokal,
+  summaryCashFlowsLokal,
+} from './lib/transaksiLokal';
+import { csvLaporanLokal, laporanLokal } from './lib/reportsLokal';
+import { simpanTeks } from './lib/berkas';
+import { boole } from './lib/lokalUtil';
+
 export const TOKEN_KEY = 'th_token';
 export const USER_KEY = 'th_user';
-/**
- * Penanda di sessionStorage: sesi sudah dibuka di browser/tab ini.
- * sessionStorage sengaja dipakai (bukan localStorage) supaya menutup browser/PWA = keluar,
- * sementara muat ulang halaman tidak memaksa mengetik kredensial lagi. Lihat store.ts.
- */
 export const TERBUKA_KEY = 'th_terbuka';
+export const INGAT_KEY = 'th_ingat';
+export const SERVER_KEY = 'th_server';
+
+/**
+ * Alamat server opsional untuk fitur yang butuh backend (hanya Scan Nota AI). Data kasir
+ * tetap tersimpan lokal; alamat ini tidak dipakai oleh API lokal. Di browser biasanya
+ * kosong (satu origin / proxy Vite), di APK diisi lewat Pengaturan atau layar Scan Nota AI.
+ */
+export function alamatServer(): string {
+  let disimpan = '';
+  try {
+    disimpan = localStorage.getItem(SERVER_KEY)?.trim() ?? '';
+  } catch {
+    /* penyimpanan diblokir: pakai bawaan build */
+  }
+  const bawaan = String(
+    import.meta.env?.VITE_API_BASE ?? import.meta.env?.VITE_API_BASE_URL ?? '',
+  ).trim();
+  return (disimpan || bawaan).replace(/\/+$/, '');
+}
+
+export function simpanAlamatServer(url: string): void {
+  const bersih = url.trim().replace(/\/+$/, '');
+  try {
+    if (bersih) localStorage.setItem(SERVER_KEY, bersih);
+    else localStorage.removeItem(SERVER_KEY);
+  } catch {
+    /* abaikan: penyimpanan diblokir, UI tetap menampilkan alamat efektif */
+  }
+}
 
 export class ApiError extends Error {
   status: number;
   constructor(status: number, message: string) {
     super(message);
-    this.name = 'ApiError';
     this.status = status;
+    this.name = 'ApiError';
   }
 }
 
-type Options = {
-  method?: string;
-  body?: unknown;
-  /** lewati redirect otomatis ke /login saat 401 (dipakai proses sync background). */
-  silent?: boolean;
-  /**
-   * Batas waktu permintaan. Tanpa ini, server yang tidak menjawab (mis. VPS mati saat internet
-   * toko masih tersambung) membuat fetch menggantung bermenit-menit sebelum menyerah.
-   */
-  timeoutMs?: number;
-};
+async function lokalRequest<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const [pathname, queryString = ''] = path.split('?');
+  const query = new URLSearchParams(queryString);
+  const parts = pathname.replace(/^\/+/, '').split('/').filter(Boolean);
+  const root = parts[0];
+  const numericId = parts[1] && /^\d+$/.test(parts[1]) ? Number(parts[1]) : null;
+  const data = (body ?? {}) as Record<string, unknown>;
 
-async function request<T>(path: string, opts: Options = {}): Promise<T> {
-  const token = localStorage.getItem(TOKEN_KEY);
-  const headers: Record<string, string> = {};
-  if (token) headers.Authorization = `Bearer ${token}`;
-
-  let body: BodyInit | undefined;
-  if (opts.body !== undefined) {
-    body = JSON.stringify(opts.body);
-    headers['Content-Type'] = 'application/json';
-  }
-
-  let res: Response;
-  const ctrl = opts.timeoutMs ? new AbortController() : null;
-  const timer = ctrl ? setTimeout(() => ctrl.abort(), opts.timeoutMs) : null;
   try {
-    res = await fetch(`/api${path}`, { method: opts.method ?? 'GET', headers, body, signal: ctrl?.signal });
-  } catch {
-    throw new ApiError(0, 'Tidak dapat menghubungi server. Periksa koneksi.');
-  } finally {
-    clearTimeout(timer!);
-  }
+    await siapkanDataLokal();
 
-  // 401 hanya berarti "sesi berakhir" kalau permintaan ini memang membawa token.
-  // Tanpa syarat itu, 401 dari POST /login (password salah) ikut menghapus sesi dan
-  // menutupi pesan asli server dengan "Sesi berakhir, silakan masuk ulang."
-  if (res.status === 401 && token) {
-    if (!opts.silent) {
-      localStorage.removeItem(TOKEN_KEY);
-      localStorage.removeItem(USER_KEY);
-      if (window.location.pathname !== '/login') window.location.replace('/login');
+    if (root === 'products') {
+      if (method === 'GET') return (await listProductsLokal()) as T;
+      if (method === 'POST') return (await simpanProdukLokal(null, data)) as T;
+      if (method === 'PUT' && numericId !== null) return (await simpanProdukLokal(numericId, data)) as T;
+      if (method === 'PATCH' && numericId !== null && parts[2] === 'pengaturan') {
+        return (await patchProdukLokal(numericId, data)) as T;
+      }
+      if (method === 'DELETE' && numericId !== null) {
+        await hapusProdukLokal(numericId);
+        return { ok: true } as T;
+      }
     }
-    throw new ApiError(401, 'Sesi berakhir, silakan masuk ulang.');
-  }
 
-  const teks = await res.text();
-  let data: unknown = null;
-  if (teks) {
-    try {
-      data = JSON.parse(teks);
-    } catch {
-      data = teks;
+    if (root === 'categories' || root === 'units') {
+      const tabel = root as 'categories' | 'units';
+      if (method === 'POST') return (await simpanMasterLokal(tabel, null, data)) as T;
+      if (method === 'PUT' && numericId !== null) return (await simpanMasterLokal(tabel, numericId, data)) as T;
+      if (method === 'DELETE' && numericId !== null) {
+        await hapusMasterLokal(tabel, numericId);
+        return { ok: true } as T;
+      }
     }
+
+    if (root === 'stock' && parts[1] === 'in' && parts[2] === 'bulk' && method === 'POST') {
+      return (await tambahStokBulkLokal(data)) as T;
+    }
+    if (root === 'stock' && parts[1] === 'in' && method === 'POST') {
+      return (await tambahStokLokal(data)) as T;
+    }
+    if (root === 'stock' && parts[1] === 'movements' && method === 'GET') {
+      return (await listMovementsLokal(query)) as T;
+    }
+    if (root === 'product-aliases' && method === 'GET') {
+      return (await listAliasesLokal()) as T;
+    }
+    if (root === 'stock-opnames') {
+      if (method === 'GET') return (await listStockOpnamesLokal()) as T;
+      if (method === 'POST') return (await simpanStockOpnameLokal(data)) as T;
+    }
+
+    if (root === 'customers') {
+      if (method === 'GET') return (await listCustomersLokal(query)) as T;
+      if (method === 'POST') return (await simpanCustomerLokal(null, data)) as T;
+      if (method === 'PUT' && numericId !== null) return (await simpanCustomerLokal(numericId, data)) as T;
+      if (method === 'DELETE' && numericId !== null) {
+        await nonaktifkanCustomerLokal(numericId);
+        return { ok: true } as T;
+      }
+    }
+
+    if (root === 'sales') {
+      if (parts[1] === 'purge' && method === 'POST') {
+        return (await purgeSalesLokal(data)) as T;
+      }
+      if (parts[1] === 'by-uuid' && parts[2] && method === 'GET') {
+        return (await detailSaleByUuidLokal(decodeURIComponent(parts[2]))) as T;
+      }
+      if (method === 'GET' && parts.length === 1) return (await listSalesLokal(query)) as T;
+      if (method === 'GET' && numericId !== null) return (await detailSaleLokal(numericId)) as T;
+      if (method === 'DELETE' && numericId !== null) {
+        return (await hapusSaleLokal(numericId, boole(query.get('restore_stock'), true))) as T;
+      }
+      if (method === 'POST' && parts.length === 1) {
+        return (await simpanPenjualanLokal(data as never)) as T;
+      }
+    }
+
+    if (root === 'shifts' && method === 'GET') {
+      if (parts.length === 1) return (await listShiftsLokal(query)) as T;
+      if (numericId !== null) return (await detailShiftLokal(numericId)) as T;
+    }
+
+    if (root === 'purchases') {
+      if (method === 'GET' && parts.length === 1) return (await listPurchasesLokal(query)) as T;
+      if (method === 'GET' && numericId !== null) return (await detailPurchaseLokal(numericId)) as T;
+      if (method === 'POST') return (await simpanPurchaseLokal(data)) as T;
+      if (method === 'DELETE' && numericId !== null) return (await hapusPurchaseLokal(numericId)) as T;
+    }
+
+    if (root === 'returns') {
+      if (method === 'GET') return (await listReturnsLokal(query)) as T;
+      if (method === 'POST') return (await simpanReturnLokal(data)) as T;
+      if (method === 'DELETE' && numericId !== null) return (await hapusReturnLokal(numericId)) as T;
+    }
+
+    if (root === 'cash-flows') {
+      if (parts[1] === 'summary' && method === 'GET') {
+        return (await summaryCashFlowsLokal(query)) as T;
+      }
+      if (method === 'GET' && parts.length === 1) return (await listCashFlowsLokal(query)) as T;
+      if (method === 'POST') return (await simpanCashFlowLokal(null, data)) as T;
+      if (method === 'PUT' && numericId !== null) return (await simpanCashFlowLokal(numericId, data)) as T;
+      if (method === 'DELETE' && numericId !== null) return (await hapusCashFlowLokal(numericId)) as T;
+    }
+
+    if (root === 'users') {
+      if (method === 'GET' && parts.length === 1) return (await listUsersLokal()) as T;
+      if (method === 'POST') return (await simpanUserLokal(null, data)) as T;
+      if (method === 'PUT' && numericId !== null) return (await simpanUserLokal(numericId, data)) as T;
+      if (method === 'DELETE' && numericId !== null) return (await hapusUserLokal(numericId)) as T;
+    }
+
+    if (root === 'audit-logs' && method === 'GET') {
+      if (parts[1] === 'aksi') {
+        const rows = await listAuditLogsLokal(new URLSearchParams({ limit: '1000' }));
+        const aksi = [...new Set(rows.map((r) => String(r.aksi)))].sort();
+        return aksi as T;
+      }
+      return (await listAuditLogsLokal(query)) as T;
+    }
+
+    if (root === 'settings') {
+      if (method === 'GET') return (await ambilSettingsLokal()) as T;
+      if (method === 'PUT') return (await simpanSettingsApiLokal(data)) as T;
+    }
+
+    if (root === 'reports' && method === 'GET') {
+      return (await laporanLokal(pathname, query)) as T;
+    }
+  } catch (err) {
+    if (err instanceof LocalError) throw new ApiError(err.status, err.message);
+    throw err;
   }
 
-  if (!res.ok) {
-    const pesan =
-      data && typeof data === 'object' && 'error' in data
-        ? String((data as { error: unknown }).error)
-        : typeof data === 'string' && data
-          ? data
-          : `Gagal (${res.status})`;
-    throw new ApiError(res.status, pesan);
-  }
+  throw new ApiError(404, 'Fitur ini tidak tersedia pada aplikasi offline.');
+}
 
-  return data as T;
+type Options = { timeoutMs?: number };
+
+async function request<T>(method: string, path: string, body?: unknown, _opts: Options = {}): Promise<T> {
+  return lokalRequest<T>(method, path, body);
 }
 
 export const api = {
-  get: <T>(path: string) => request<T>(path),
-  post: <T>(path: string, body?: unknown) => request<T>(path, { method: 'POST', body: body ?? {} }),
-  put: <T>(path: string, body?: unknown) => request<T>(path, { method: 'PUT', body: body ?? {} }),
-  patch: <T>(path: string, body?: unknown) => request<T>(path, { method: 'PATCH', body: body ?? {} }),
-  del: <T>(path: string) => request<T>(path, { method: 'DELETE' }),
-  /** Varian untuk proses background: tidak memaksa logout saat 401. */
-  postSilent: <T>(path: string, body: unknown, timeoutMs?: number) =>
-    request<T>(path, { method: 'POST', body, silent: true, timeoutMs }),
-  getSilent: <T>(path: string, timeoutMs?: number) => request<T>(path, { silent: true, timeoutMs }),
-  /**
-   * PUT tanpa auto-logout. Dipakai mengganti password sendiri: salah ketik password lama
-   * TIDAK boleh membuang sesi dan melempar kasir ke halaman login.
-   */
-  putSilent: <T>(path: string, body?: unknown) => request<T>(path, { method: 'PUT', body: body ?? {}, silent: true }),
-  /** Unduh berkas (CSV) lewat fetch supaya header Authorization tetap terkirim. */
-  unduh: (path: string, namaBerkas: string) => unduhBerkas(path, namaBerkas),
+  get<T = unknown>(path: string, opts?: Options): Promise<T> {
+    return request<T>('GET', path, undefined, opts);
+  },
+  getSilent<T = unknown>(path: string, timeoutMs = 8000): Promise<T> {
+    return request<T>('GET', path, undefined, { timeoutMs });
+  },
+  post<T = unknown>(path: string, body?: unknown, opts?: Options): Promise<T> {
+    return request<T>('POST', path, body, opts);
+  },
+  postSilent<T = unknown>(path: string, body?: unknown, timeoutMs = 8000): Promise<T> {
+    return request<T>('POST', path, body, { timeoutMs });
+  },
+  put<T = unknown>(path: string, body?: unknown, opts?: Options): Promise<T> {
+    return request<T>('PUT', path, body, opts);
+  },
+  putSilent<T = unknown>(path: string, body?: unknown, timeoutMs = 8000): Promise<T> {
+    return request<T>('PUT', path, body, { timeoutMs });
+  },
+  del<T = unknown>(path: string, opts?: Options): Promise<T> {
+    return request<T>('DELETE', path, undefined, opts);
+  },
+  delSilent<T = unknown>(path: string, timeoutMs = 8000): Promise<T> {
+    return request<T>('DELETE', path, undefined, { timeoutMs });
+  },
+  patch<T = unknown>(path: string, body?: unknown, opts?: Options): Promise<T> {
+    return request<T>('PATCH', path, body, opts);
+  },
+  patchSilent<T = unknown>(path: string, body?: unknown, timeoutMs = 8000): Promise<T> {
+    return request<T>('PATCH', path, body, { timeoutMs });
+  },
+  async unduh(path: string, namaBerkas: string): Promise<void> {
+    const [pathname, queryString = ''] = path.split('?');
+    const query = new URLSearchParams(queryString);
+    let hasil: { filename: string; content: string };
+    try {
+      await siapkanDataLokal();
+      hasil = await csvLaporanLokal(pathname, query);
+    } catch (err) {
+      if (err instanceof LocalError) throw new ApiError(err.status, err.message);
+      throw err;
+    }
+    // Di APK tersimpan lewat jembatan native (Download + Toast); di browser lewat anchor.
+    await simpanTeks(namaBerkas || hasil.filename, hasil.content, 'text/csv;charset=utf-8');
+  },
 };
-
-async function unduhBerkas(path: string, namaBerkas: string): Promise<void> {
-  const token = localStorage.getItem(TOKEN_KEY);
-  const res = await fetch(`/api${path}`, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-  });
-  if (!res.ok) {
-    const teks = await res.text();
-    throw new ApiError(res.status, teks || `Gagal mengunduh (${res.status})`);
-  }
-  const blob = await res.blob();
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = namaBerkas;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
-}
