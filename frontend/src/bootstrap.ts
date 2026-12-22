@@ -1,6 +1,8 @@
 import seed from './data/seed.json';
 import {
+  ISI_STOK_KOSONG,
   OFFLINE_SEED_VERSION,
+  PENANDA_ISI_STOK_KOSONG,
   PENANDA_TAMBAHAN_STOK,
   SEED_SOURCE,
   TAMBAHAN_STOK,
@@ -137,6 +139,31 @@ async function perbaruiMasterDanStok(data: SeedFile): Promise<void> {
 }
 
 /**
+ * Migrasi satu kali tanpa menghapus data: produk yang stok dasarnya masih 0
+ * diisi jadi ISI_STOK_KOSONG. Tidak menyentuh master produk, transaksi, kas,
+ * pelanggan, atau pengaturan lain.
+ */
+async function isiStokKosong(): Promise<void> {
+  const penanda = await db.settings.get(PENANDA_ISI_STOK_KOSONG);
+  if (penanda?.value === '1') return;
+  await db.transaction('rw', [db.products, db.cachedStock, db.settings], async () => {
+    const rows = await db.cachedStock.toArray();
+    const kosong = rows.filter((r) => r.stok_base === 0);
+    for (const r of kosong) {
+      const product = await db.products.get(r.product_id);
+      if (!product) continue;
+      const satuan = (product.units ?? []).map((u) => ({
+        unit_id: u.unit_id,
+        unit_name: u.unit_name,
+        isi: u.isi,
+      }));
+      await db.cachedStock.put(barisStok(product, ISI_STOK_KOSONG, satuan));
+    }
+    await db.settings.put({ key: PENANDA_ISI_STOK_KOSONG, value: '1' });
+  });
+}
+
+/**
  * Menyiapkan database lokal produksi:
  * - pertama kali: kosongkan sisa data uji dan impor master + stok awal dari seed
  * - perangkat lama: perbarui master + stok tanpa menghapus akun/transaksi
@@ -144,6 +171,7 @@ async function perbaruiMasterDanStok(data: SeedFile): Promise<void> {
  */
 export async function bootstrapLokal(): Promise<void> {
   await db.open();
+  await isiStokKosong();
   const data = seed as unknown as SeedFile;
   const penanda = await db.settings.get('offline_seed');
   if (penanda?.value === OFFLINE_SEED_VERSION) {
@@ -233,6 +261,7 @@ export async function resetDataLokal(): Promise<void> {
       { key: 'offline_seed', value: OFFLINE_SEED_VERSION },
       { key: 'seed_source', value: SEED_SOURCE },
       { key: PENANDA_TAMBAHAN_STOK, value: '1' },
+      { key: PENANDA_ISI_STOK_KOSONG, value: '1' },
     ]);
   });
   try {
