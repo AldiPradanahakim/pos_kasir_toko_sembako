@@ -101,6 +101,7 @@ export default function Struk() {
   async function cetakKertas() {
     await simpanNamaPelanggan();
     await cetakHalaman();
+    navigate('/kasir');
   }
 
   async function cetakThermal() {
@@ -112,6 +113,7 @@ export default function Struk() {
       const terbaru = (await db.receipts.get(uuid)) ?? data;
       const hasil = await cetakStruk(terbaru, setting, { tanpaBayar });
       if (!hasil.ok) setGalatCetak(hasil.error || 'Gagal mencetak.');
+      else navigate('/kasir');
     } finally {
       setSedangCetak(false);
     }

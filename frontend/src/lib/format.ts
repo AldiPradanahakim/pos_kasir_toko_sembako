@@ -82,9 +82,16 @@ export const qtyStruk = (n: number): string => {
 export const singkatSatuan = (unitName: string, inisial?: string | null): string =>
   (inisial ?? '').trim() || unitName;
 
-/** Qty + satuan singkat untuk kolom qty struk, mis. "1 d", "2 r", "0.5 1/2 kg". */
-export const qtySatuanStruk = (qty: number, unitName: string, inisial?: string | null): string =>
-  `${qtyStruk(qty)} ${singkatSatuan(unitName, inisial)}`;
+/**
+ * Qty + satuan singkat untuk kolom qty struk, mis. "1 d", "2 r", "0.5 1/2 kg".
+ * Satuan yang namanya sudah memuat takaran (mis. "1/4 kg", "1/2 kg") tidak diberi
+ * angka qty di depannya saat qty = 1: dicetak "1/4 kg", bukan "1 1/4 kg".
+ */
+export const qtySatuanStruk = (qty: number, unitName: string, inisial?: string | null): string => {
+  const satuan = singkatSatuan(unitName, inisial);
+  if (Math.abs(qty - 1) < 1e-9 && /^1[\s/]/.test(satuan)) return satuan;
+  return `${qtyStruk(qty)} ${satuan}`;
+};
 
 /** Ubah "1.500" / "1500" jadi integer rupiah; kosong = 0. */
 export const parseUang = (v: string): number => {

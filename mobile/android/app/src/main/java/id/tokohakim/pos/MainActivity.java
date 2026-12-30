@@ -17,8 +17,11 @@ import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
 import android.print.PrintAttributes;
 import android.print.PrintDocumentAdapter;
+import android.print.PrintJob;
 import android.print.PrintManager;
 import android.provider.MediaStore;
 import android.util.Base64;
@@ -146,10 +149,12 @@ public class MainActivity extends BridgeActivity {
     private void cetakSekarang() {
         WebView webView = getBridge() != null ? getBridge().getWebView() : null;
         if (webView == null) {
+            selesaiCetak();
             return;
         }
         PrintManager printManager = (PrintManager) getSystemService(Context.PRINT_SERVICE);
         if (printManager == null) {
+            selesaiCetak();
             return;
         }
         String jobName = "Toko Hakim";
@@ -158,10 +163,42 @@ public class MainActivity extends BridgeActivity {
                 .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
                 .build();
         try {
-            printManager.print(jobName, adapter, attributes);
+            PrintJob job = printManager.print(jobName, adapter, attributes);
+            tungguCetakSelesai(job);
         } catch (RuntimeException ex) {
             // Activity sedang selesai / print service tidak siap: jangan buat aplikasi crash.
+            selesaiCetak();
         }
+    }
+
+    /** Pantau pekerjaan cetak; panggil JS setelah selesai/dibatalkan agar struk bisa kembali ke kasir. */
+    private void tungguCetakSelesai(final PrintJob job) {
+        if (job == null) {
+            selesaiCetak();
+            return;
+        }
+        final Handler handler = new Handler(Looper.getMainLooper());
+        final long batas = System.currentTimeMillis() + 5 * 60 * 1000L;
+        handler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (job.isCompleted() || job.isCancelled() || job.isFailed() || System.currentTimeMillis() > batas) {
+                    selesaiCetak();
+                    return;
+                }
+                handler.postDelayed(this, 400);
+            }
+        }, 400);
+    }
+
+    private void selesaiCetak() {
+        WebView webView = getBridge() != null ? getBridge().getWebView() : null;
+        if (webView == null) {
+            return;
+        }
+        webView.evaluateJavascript(
+                "window.__setelahCetakSelesai && window.__setelahCetakSelesai()",
+                null);
     }
 
     private final class ShareBridge {
