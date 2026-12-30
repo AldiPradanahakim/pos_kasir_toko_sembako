@@ -77,6 +77,7 @@ export const useAuth = create<AuthState>((set) => ({
 
   async keluar() {
     hapusSesi();
+    useUi.getState().aturDraftKasir(null);
     set({ token: null, user: null, siap: true });
   },
 
@@ -101,14 +102,39 @@ export const useAuth = create<AuthState>((set) => ({
   },
 }));
 
-/** Keranjang kasir yang belum selesai; dipulihkan saat kembali dari halaman struk. */
+/** Keranjang kasir yang belum selesai; dipulihkan saat pindah menu atau kembali dari struk. */
 export interface DraftKasir {
   items: KeranjangItem[];
   dibayar: string;
   nama_pelanggan: string;
+  /** Struk dicetak hanya dengan TOTAL (pelanggan belum bayar). */
+  tanpaBayar?: boolean;
   /** Struk lama yang dikembalikan ke kasir; transaksi ini diganti saat disimpan ulang. */
   dariSaleId?: number | null;
   dariUuid?: string | null;
+}
+
+const KUNCI_DRAFT_KASIR = 'th_draft_kasir';
+
+/** Draf kasir bertahan setelah pindah menu maupun aplikasi ditutup. */
+function bacaDraftKasir(): DraftKasir | null {
+  try {
+    const raw = localStorage.getItem(KUNCI_DRAFT_KASIR);
+    if (!raw) return null;
+    const draft = JSON.parse(raw) as DraftKasir | null;
+    return draft && Array.isArray(draft.items) && draft.items.length ? draft : null;
+  } catch {
+    return null;
+  }
+}
+
+function simpanDraftKasir(draft: DraftKasir | null): void {
+  try {
+    if (draft && draft.items.length) localStorage.setItem(KUNCI_DRAFT_KASIR, JSON.stringify(draft));
+    else localStorage.removeItem(KUNCI_DRAFT_KASIR);
+  } catch {
+    /* abaikan */
+  }
 }
 
 interface UiState {
@@ -124,8 +150,11 @@ interface UiState {
 export const useUi = create<UiState>((set) => ({
   menuTersembunyi: false,
   setMenuTersembunyi: (v) => set({ menuTersembunyi: v }),
-  draftKasir: null,
-  aturDraftKasir: (draft) => set({ draftKasir: draft }),
+  draftKasir: bacaDraftKasir(),
+  aturDraftKasir: (draft) => {
+    simpanDraftKasir(draft);
+    set({ draftKasir: draft });
+  },
   laporanTutup: null,
   setLaporanTutup: (laporanTutup) => set({ laporanTutup }),
 }));

@@ -8,7 +8,7 @@ import { db } from '../db';
 import { hapusSaleLokal } from '../lib/transaksiLokal';
 import { rupiah, parseUang } from '../lib/format';
 import { useShift } from '../lib/shift';
-import { useAuth, useUi } from '../store';
+import { useAuth, useUi, type DraftKasir } from '../store';
 import { hitungStok, simpanPenjualan, type KeranjangItem } from '../sync';
 import type { Product, ProductUnit, StockRow } from '../types';
 
@@ -40,34 +40,64 @@ export default function Kasir() {
   const stokProduk = useMemo(() => new Map(stok.map((s) => [s.product_id, s])), [stok]);
   const produkById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
 
-  const [cari, setCari] = useState('');
-  const [keranjang, setKeranjang] = useState<KeranjangItem[]>([]);
-  const [dibayar, setDibayar] = useState('');
-  const draft = useUi((s) => s.draftKasir);
+  /** Keranjang yang belum selesai disimpan di store (dan localStorage): pindah menu,
+   *  kembali dari struk, atau aplikasi ditutup pun daftar barangnya tetap ada. */
+  const keranjang = useUi((s) => s.draftKasir?.items ?? []);
+  const dibayar = useUi((s) => s.draftKasir?.dibayar ?? '');
+  const namaPelanggan = useUi((s) => s.draftKasir?.nama_pelanggan ?? '');
+  const tanpaBayar = useUi((s) => s.draftKasir?.tanpaBayar === true);
   const aturDraft = useUi((s) => s.aturDraftKasir);
-  const [namaPelanggan, setNamaPelanggan] = useState('');
-  /** Transaksi lama yang sedang diulang dari halaman struk; dihapus sebelum disimpan ulang. */
   const [drafAsal, setDrafAsal] = useState<{ saleId: number | null; uuid: string | null } | null>(null);
   useEffect(() => {
-    if (!draft) return;
-    // Data produk sudah termuat: unit_id/isi dipulihkan dari nama satuan bila perlu.
-    setKeranjang(
-      draft.items.map((it) => {
-        const p = produkById.get(it.product_id);
-        const u = it.unit_id > 0 ? p?.units.find((x) => x.unit_id === it.unit_id) : p?.units.find((x) => x.unit_name === it.unit_name);
-        return u ? { ...it, unit_id: u.unit_id, isi: u.isi, unit_name: u.unit_name } : it;
-      }),
-    );
-    setDibayar(draft.dibayar);
-    setNamaPelanggan(draft.nama_pelanggan ?? '');
-    if (draft.dariUuid || draft.dariSaleId) {
-      setDrafAsal({ saleId: draft.dariSaleId ?? null, uuid: draft.dariUuid ?? null });
+    const d = useUi.getState().draftKasir;
+    if (d?.dariUuid || d?.dariSaleId) {
+      setDrafAsal({ saleId: d.dariSaleId ?? null, uuid: d.dariUuid ?? null });
     }
-    aturDraft(null);
-  }, [draft, aturDraft, produkById]);
-  /** true = jumlah dibayar belum diketahui; struk dicetak hanya dengan TOTAL. */
-  const [tanpaBayar, setTanpaBayar] = useState(false);
+  }, []);
+  const [cari, setCari] = useState('');
   const [pesan, setPesan] = useState('');
+  /** Salinan lokal draf untuk perubahan beruntun (qty, harga, hapus) tanpa menunggu render. */
+  const draftRef = useRef<DraftKasir | null>(null);
+  draftRef.current = useUi.getState().draftKasir;
+  function ubahDraft(patch: Partial<DraftKasir>): DraftKasir | null {
+    const cur = draftRef.current;
+    if (!cur) return null;
+    const next = { ...cur, ...patch };
+    draftRef.current = next;
+    aturDraft(next);
+    return next;
+  }
+  function pasangDraft(draft: DraftKasir | null): void {
+    draftRef.current = draft;
+    aturDraft(draft);
+  }
+  function setKeranjang(next: KeranjangItem[] | ((prev: KeranjangItem[]) => KeranjangItem[])): void {
+    const cur = draftRef.current;
+    const items = typeof next === 'function' ? next(cur?.items ?? []) : next;
+    if (!items.length) {
+      pasangDraft(null);
+      return;
+    }
+    if (cur) {
+      ubahDraft({ items });
+      return;
+    }
+    pasangDraft({ items, dibayar: '', nama_pelanggan: '' });
+  }
+  const setDibayar = (v: string) => {
+    if (!draftRef.current) {
+      pasangDraft({ items: [], dibayar: v, nama_pelanggan: '' });
+      return;
+    }
+    ubahDraft({ dibayar: v });
+  };
+  const setTanpaBayar = (v: boolean) => {
+    if (!draftRef.current) {
+      pasangDraft({ items: [], dibayar: '', nama_pelanggan: '', tanpaBayar: v });
+      return;
+    }
+    ubahDraft({ tanpaBayar: v, ...(v ? {} : { dibayar: '' }) });
+  };
   /**
    * Selama laporan tutup kas tampil, shift sudah selesai: header mengganti tombol "Menu"
    * dengan "Keluar" (lihat Layout) supaya kasir tidak membuka menu lagi setelah menghitung uang.
@@ -353,9 +383,8 @@ export default function Kasir() {
         nama_pelanggan: namaPelanggan,
       });
       setDrafAsal(null);
-      setKeranjang([]);
-      setDibayar('');
-      setTanpaBayar(false);
+      draftRef.current = null;
+      aturDraft(null);
       const q = new URLSearchParams();
       if (cetak) q.set('cetak', '1');
       if (tanpaBayar) q.set('tanpaBayar', '1');
@@ -573,6 +602,7 @@ export default function Kasir() {
                     onClick={() => {
                       setKeranjang([]);
                       setErrorQty('');
+                      setPesan('');
                     }}
                   >
                     Kosongkan
