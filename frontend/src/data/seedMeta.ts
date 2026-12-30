@@ -1,5 +1,5 @@
 /** Versi data lokal. Naikkan bila seed master/stok berubah agar perangkat lama ikut diperbarui. */
-export const OFFLINE_SEED_VERSION = '4';
+export const OFFLINE_SEED_VERSION = '5';
 export const SEED_SOURCE =
   'Stok_Barang_Toko.xlsx + Stok_Snack_Minuman_Kopi_Tanpa_Harga.xlsx + Daftar_Harga_Kemasan_Rokok_Plastik.xlsx';
 

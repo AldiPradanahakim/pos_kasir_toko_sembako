@@ -1,13 +1,13 @@
 import type { DbReceipt } from '../db';
 import type { SettingsMap } from '../types';
-import { formatTanggalJam, labelMetode, rupiah } from './format';
+import { formatTanggalJam, labelMetode, qtySatuanStruk, rupiah } from './format';
 
 /**
  * Gambar struk untuk dibagikan ke WhatsApp/aplikasi lain.
  *
  * Kanvas digambar pada lebar logis 360 unit lalu diskala 2x menjadi PNG selebar 720px
  * (rasio kertas termal 58mm) supaya teks tetap tajam di layar HP. Seluruh tata letak
- * mengikuti struk di halaman Struk: logo hitam, identitas toko, garis putus-putus, item,
+ * mengikuti struk di halaman Struk: identitas toko, garis putus-putus, item,
  * total, rincian pembayaran, dan footer.
  */
 
@@ -15,7 +15,6 @@ const KELUARAN_W = 720;
 const SKALA = 2;
 const LOGIS_W = KELUARAN_W / SKALA; // 360
 const PAD = 18; // 36px pada PNG (2x)
-const LOGO_LOGIS = 75; // ~150px pada PNG
 const FONT = "'Courier New', Courier, monospace";
 const HITAM = '#000000';
 const PUTIH = '#ffffff';
@@ -27,7 +26,6 @@ const tinggiBaris = (ukuran: number): number => Math.ceil(ukuran * 1.45);
 type Rata = 'kiri' | 'tengah' | 'kanan';
 
 type Op =
-  | { t: 'logo' }
   | { t: 'jarak'; tinggi: number }
   | { t: 'putus' }
   | { t: 'teks'; baris: string[]; ukuran: number; tebal?: boolean; rata: Rata; indent?: number }
@@ -39,12 +37,11 @@ type Op =
       ukuranKanan: number;
       tebalKiri?: boolean;
       tebalKanan?: boolean;
-    };
+    }
+  | { t: 'barang'; barisNama: string[]; ukuran: number; qty: string; qtyX: number; subtotal: string; subX: number };
 
 function tinggiOp(op: Op): number {
   switch (op.t) {
-    case 'logo':
-      return LOGO_LOGIS;
     case 'jarak':
       return op.tinggi;
     case 'putus':
@@ -53,6 +50,8 @@ function tinggiOp(op: Op): number {
       return op.baris.length * tinggiBaris(op.ukuran);
     case 'baris':
       return Math.max(tinggiBaris(op.ukuranKiri), tinggiBaris(op.ukuranKanan));
+    case 'barang':
+      return op.barisNama.length * tinggiBaris(op.ukuran);
   }
 }
 
@@ -150,6 +149,25 @@ function barisKiriKanan(
   return hasil;
 }
 
+/** Baris barang: nama kiri (dibungkus), qty & subtotal rata kanan di baris terakhir. */
+function barisBarang(
+  ctx: CanvasRenderingContext2D,
+  nama: string,
+  qty: string,
+  subtotal: string,
+  ukuran: number,
+): Op[] {
+  const f = font(ukuran);
+  ctx.font = f;
+  const wQty = ctx.measureText(qty).width;
+  const wSub = ctx.measureText(subtotal).width;
+  const gap = 8;
+  const subX = LOGIS_W - PAD;
+  const qtyX = subX - wSub - gap;
+  const barisNama = bungkusTeks(ctx, nama, f, Math.max(1, qtyX - wQty - gap - PAD));
+  return [{ t: 'barang', barisNama, qty, qtyX, subtotal, subX, ukuran }];
+}
+
 function susunOps(
   ctx: CanvasRenderingContext2D,
   data: DbReceipt,
@@ -163,109 +181,55 @@ function susunOps(
   const tanpaBayar = opts.tanpaBayar === true;
   const jumlahBarang = data.items.length;
   const jumlahQty = data.items.reduce((s, it) => s + it.qty, 0);
+  const UKURAN = 12;
 
   const ops: Op[] = [];
-  ops.push({ t: 'logo' });
-  ops.push({ t: 'jarak', tinggi: 6 });
 
-  for (const l of bungkusTeks(ctx, toko.toUpperCase(), font(17, true), ruang)) {
-    ops.push({ t: 'teks', baris: [l], ukuran: 17, tebal: true, rata: 'tengah' });
+  for (const l of bungkusTeks(ctx, toko.toUpperCase(), font(UKURAN), ruang)) {
+    ops.push({ t: 'teks', baris: [l], ukuran: UKURAN, rata: 'tengah' });
   }
   if (alamat) {
-    for (const l of bungkusTeks(ctx, alamat, font(11.5), ruang)) {
-      ops.push({ t: 'teks', baris: [l], ukuran: 11.5, rata: 'tengah' });
+    for (const l of bungkusTeks(ctx, alamat, font(UKURAN), ruang)) {
+      ops.push({ t: 'teks', baris: [l], ukuran: UKURAN, rata: 'tengah' });
     }
   }
   if (telepon) {
-    for (const l of bungkusTeks(ctx, `Telp ${telepon}`, font(11.5), ruang)) {
-      ops.push({ t: 'teks', baris: [l], ukuran: 11.5, rata: 'tengah' });
+    for (const l of bungkusTeks(ctx, `Telp ${telepon}`, font(UKURAN), ruang)) {
+      ops.push({ t: 'teks', baris: [l], ukuran: UKURAN, rata: 'tengah' });
     }
   }
 
   ops.push({ t: 'putus' });
-  ops.push(...barisKiriKanan(ctx, 'No', data.no_struk, 12.5, 12.5));
-  ops.push(...barisKiriKanan(ctx, 'Tanggal', formatTanggalJam(data.created_at), 12.5, 12.5));
-  ops.push(...barisKiriKanan(ctx, 'Kasir', data.kasir_name, 12.5, 12.5));
+  ops.push(...barisKiriKanan(ctx, 'No', data.no_struk, UKURAN, UKURAN));
+  ops.push(...barisKiriKanan(ctx, 'Tanggal', formatTanggalJam(data.created_at), UKURAN, UKURAN));
+  ops.push(...barisKiriKanan(ctx, 'Kasir', data.kasir_name, UKURAN, UKURAN));
   if (data.nama_pelanggan) {
-    ops.push(...barisKiriKanan(ctx, 'Tuan/Nyonya', data.nama_pelanggan, 12.5, 12.5));
+    ops.push(...barisKiriKanan(ctx, 'Tuan/Nyonya', data.nama_pelanggan, UKURAN, UKURAN));
   }
   ops.push({ t: 'putus' });
 
-  data.items.forEach((it, i) => {
-    for (const l of bungkusTeks(ctx, it.name, font(12.5), ruang)) {
-      ops.push({ t: 'teks', baris: [l], ukuran: 12.5, rata: 'kiri' });
-    }
-    ops.push(
-      ...barisKiriKanan(
-        ctx,
-        `${it.qty} ${it.unit_name} x ${rupiah(it.harga)}`,
-        rupiah(it.subtotal),
-        12,
-        12,
-      ),
-    );
-    if (it.alasan_ubah_harga) {
-      const catatan = `* harga diubah: ${it.alasan_ubah_harga}`;
-      for (const l of bungkusTeks(ctx, catatan, font(11), ruang - 10)) {
-        ops.push({ t: 'teks', baris: [l], ukuran: 11, rata: 'kiri', indent: 10 });
-      }
-    }
-    if (i < data.items.length - 1) ops.push({ t: 'jarak', tinggi: 4 });
+  data.items.forEach((it) => {
+    ops.push(...barisBarang(ctx, it.name, qtySatuanStruk(it.qty, it.unit_name, it.unit_inisial), rupiah(it.subtotal), UKURAN));
   });
 
   ops.push({ t: 'putus' });
-  ops.push(...barisKiriKanan(ctx, 'Jumlah', `${jumlahBarang} barang · ${jumlahQty} qty`, 12.5, 12.5));
-  ops.push(...barisKiriKanan(ctx, 'TOTAL', rupiah(data.total), 16, 16, true, true));
+  ops.push(...barisKiriKanan(ctx, 'Jumlah', `${jumlahBarang} barang · ${jumlahQty} qty`, UKURAN, UKURAN));
+  ops.push(...barisKiriKanan(ctx, 'TOTAL', rupiah(data.total), UKURAN, UKURAN));
 
   if (!tanpaBayar) {
-    ops.push(...barisKiriKanan(ctx, 'Metode', labelMetode(data.metode_bayar), 12.5, 12.5));
-    ops.push(...barisKiriKanan(ctx, 'Dibayar', rupiah(data.dibayar), 12.5, 12.5));
-    ops.push(...barisKiriKanan(ctx, 'Kembalian', rupiah(data.kembalian), 12.5, 12.5));
+    ops.push(...barisKiriKanan(ctx, 'Metode', labelMetode(data.metode_bayar), UKURAN, UKURAN));
+    ops.push(...barisKiriKanan(ctx, 'Dibayar', rupiah(data.dibayar), UKURAN, UKURAN));
+    ops.push(...barisKiriKanan(ctx, 'Kembalian', rupiah(data.kembalian), UKURAN, UKURAN));
   }
 
   ops.push({ t: 'putus' });
-  for (const l of bungkusTeks(ctx, 'Terima kasih telah berbelanja', font(11.5), ruang)) {
-    ops.push({ t: 'teks', baris: [l], ukuran: 11.5, rata: 'tengah' });
+  for (const l of bungkusTeks(ctx, 'Terima kasih telah berbelanja', font(UKURAN), ruang)) {
+    ops.push({ t: 'teks', baris: [l], ukuran: UKURAN, rata: 'tengah' });
   }
-  for (const l of bungkusTeks(ctx, 'Barang yang sudah dibeli tidak dapat ditukar', font(11.5), ruang)) {
-    ops.push({ t: 'teks', baris: [l], ukuran: 11.5, rata: 'tengah' });
+  for (const l of bungkusTeks(ctx, 'Barang yang sudah dibeli tidak dapat ditukar', font(UKURAN), ruang)) {
+    ops.push({ t: 'teks', baris: [l], ukuran: UKURAN, rata: 'tengah' });
   }
   return ops;
-}
-
-function gambarLogo(ctx: CanvasRenderingContext2D, x: number, y: number): void {
-  const skala = LOGO_LOGIS / 200;
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(skala, skala);
-  ctx.strokeStyle = HITAM;
-  ctx.fillStyle = HITAM;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  // Atap: M40 86 L100 40 L160 86
-  ctx.lineWidth = 16;
-  ctx.beginPath();
-  ctx.moveTo(40, 86);
-  ctx.lineTo(100, 40);
-  ctx.lineTo(160, 86);
-  ctx.stroke();
-  // Badan huruf H: M58 90 H80 V116 H120 V90 H142 V164 H120 V136 H80 V164 H58 Z
-  ctx.beginPath();
-  ctx.moveTo(58, 90);
-  ctx.lineTo(80, 90);
-  ctx.lineTo(80, 116);
-  ctx.lineTo(120, 116);
-  ctx.lineTo(120, 90);
-  ctx.lineTo(142, 90);
-  ctx.lineTo(142, 164);
-  ctx.lineTo(120, 164);
-  ctx.lineTo(120, 136);
-  ctx.lineTo(80, 136);
-  ctx.lineTo(80, 164);
-  ctx.lineTo(58, 164);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
 }
 
 function gambarOps(ctx: CanvasRenderingContext2D, ops: Op[], tinggiLogis: number): void {
@@ -279,9 +243,6 @@ function gambarOps(ctx: CanvasRenderingContext2D, ops: Op[], tinggiLogis: number
   for (const op of ops) {
     const h = tinggiOp(op);
     switch (op.t) {
-      case 'logo':
-        gambarLogo(ctx, (LOGIS_W - LOGO_LOGIS) / 2, y);
-        break;
       case 'jarak':
         break;
       case 'putus': {
@@ -317,6 +278,20 @@ function gambarOps(ctx: CanvasRenderingContext2D, ops: Op[], tinggiLogis: number
         ctx.fillText(op.kanan, LOGIS_W - PAD, y + lh / 2);
         break;
       }
+      case 'barang': {
+        const lh = tinggiBaris(op.ukuran);
+        ctx.fillStyle = HITAM;
+        ctx.font = font(op.ukuran);
+        ctx.textAlign = 'left';
+        op.barisNama.forEach((b, i) => {
+          ctx.fillText(b, PAD, y + i * lh + lh / 2);
+        });
+        const yAkhir = y + (op.barisNama.length - 1) * lh + lh / 2;
+        ctx.textAlign = 'right';
+        ctx.fillText(op.qty, op.qtyX, yAkhir);
+        ctx.fillText(op.subtotal, op.subX, yAkhir);
+        break;
+      }
     }
     y += h;
   }
@@ -346,9 +321,7 @@ function buatTeksStruk(
   if (data.nama_pelanggan) baris.push(`Tuan/Nyonya : ${data.nama_pelanggan}`);
   baris.push(garis);
   for (const it of data.items) {
-    baris.push(it.name);
-    baris.push(`  ${it.qty} ${it.unit_name} x ${rupiah(it.harga)} = ${rupiah(it.subtotal)}`);
-    if (it.alasan_ubah_harga) baris.push(`  * harga diubah: ${it.alasan_ubah_harga}`);
+    baris.push(`${it.name}  ${qtySatuanStruk(it.qty, it.unit_name, it.unit_inisial)}  ${rupiah(it.subtotal)}`);
   }
   baris.push(garis);
   baris.push(`Jumlah   : ${jumlahBarang} barang · ${jumlahQty} qty`);

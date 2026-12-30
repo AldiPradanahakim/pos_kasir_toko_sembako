@@ -72,6 +72,20 @@ export const displayStok = (
 
 export const labelMetode = (m: string): string => ({ tunai: 'Tunai' })[m] ?? m;
 
+/** Qty kolom struk: hilangkan nol di belakang koma supaya rata kanan (1 → "1", 0.5 → "0.5"). */
+export const qtyStruk = (n: number): string => {
+  const v = Number.isFinite(n) ? n : 0;
+  return (Math.round(v * 100) / 100).toFixed(2).replace(/\.?0+$/, '');
+};
+
+/** Singkatan satuan untuk struk: inisial master (mis. "d" untuk dus); jatuh ke nama lengkap. */
+export const singkatSatuan = (unitName: string, inisial?: string | null): string =>
+  (inisial ?? '').trim() || unitName;
+
+/** Qty + satuan singkat untuk kolom qty struk, mis. "1 d", "2 r", "0.5 1/2 kg". */
+export const qtySatuanStruk = (qty: number, unitName: string, inisial?: string | null): string =>
+  `${qtyStruk(qty)} ${singkatSatuan(unitName, inisial)}`;
+
 /** Ubah "1.500" / "1500" jadi integer rupiah; kosong = 0. */
 export const parseUang = (v: string): number => {
   const digits = v.replace(/[^\d]/g, '');

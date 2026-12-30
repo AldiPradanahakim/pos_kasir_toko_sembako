@@ -21,6 +21,15 @@ const MAKS_HASIL = 8;
  */
 const BUKAN_HURUF = /[^\p{L}\s.'-]/gu;
 
+/**
+ * Harga yang dipakai kasir untuk penjualan eceran (pelanggan biasa): harga ketengan
+ * bila sudah diisi (> 0), selain itu harga jual grosir.
+ */
+function hargaEceran(u: ProductUnit): number {
+  const k = u.harga_jual_ketengan;
+  return k && k > 0 ? k : u.harga_jual;
+}
+
 export default function Kasir() {
   const navigate = useNavigate();
   const user = useAuth((s) => s.user);
@@ -157,7 +166,7 @@ export default function Kasir() {
    * dari nota tidak bisa lolos penjagaan stok masing-masing.
    * `ditolak` = indeks `pilihan` yang tidak masuk, dipakai Scan Nota untuk menandai baris.
    */
-  function masukkanKeKeranjang(pilihan: { productId: number; unitId: number; qty: number }[]): {
+  function masukkanKeKeranjang(pilihan: { productId: number; unitId: number; qty: number; harga?: number }[]): {
     ok: number;
     gagal: string[];
     ditolak: number[];
@@ -177,7 +186,8 @@ export default function Kasir() {
         ditolak.push(i);
         return;
       }
-      if (!Number.isInteger(u.harga_jual) || u.harga_jual < 0) {
+      const harga = s.harga !== undefined && Number.isInteger(s.harga) && s.harga >= 0 ? s.harga : hargaEceran(u);
+      if (!Number.isInteger(harga) || harga < 0) {
         gagal.push(`Harga jual "${p.name}" (${u.unit_name}) belum diisi.`);
         ditolak.push(i);
         return;
@@ -203,7 +213,7 @@ export default function Kasir() {
       }
 
       const idx = next.findIndex(
-        (x) => x.product_id === p.id && x.unit_id === u.unit_id && x.harga === u.harga_jual,
+        (x) => x.product_id === p.id && x.unit_id === u.unit_id && x.harga === harga,
       );
       if (idx >= 0) next[idx] = { ...next[idx], qty: next[idx].qty + s.qty };
       else
@@ -214,8 +224,8 @@ export default function Kasir() {
           unit_name: u.unit_name,
           isi: u.isi,
           qty: s.qty,
-          harga: u.harga_jual,
-          harga_asli: u.harga_jual,
+          harga,
+          harga_asli: harga,
           alasan_ubah_harga: '',
         });
       rencana.set(p.id, (rencana.get(p.id) ?? 0) + u.isi * s.qty);
@@ -230,8 +240,8 @@ export default function Kasir() {
   }
 
   /** Tambah satu satuan produk; baris dengan produk + satuan + harga sama digabung qty-nya. */
-  function tambahItem(p: Product, u: ProductUnit) {
-    const hasil = masukkanKeKeranjang([{ productId: p.id, unitId: u.unit_id, qty: 1 }]);
+  function tambahItem(p: Product, u: ProductUnit, harga?: number) {
+    const hasil = masukkanKeKeranjang([{ productId: p.id, unitId: u.unit_id, qty: 1, harga }]);
     if (!hasil.ok) {
       setError(hasil.gagal[0] ?? `"${p.name}" tidak bisa ditambahkan.`);
       return;
@@ -269,8 +279,8 @@ export default function Kasir() {
     return true;
   }
 
-  /** Simpan satu baris dari pop up: qty, harga, dan alasan sekaligus. */
-  function simpanBaris(idx: number, qty: number, harga: number, alasan: string) {
+  /** Simpan satu baris dari pop up: qty dan harga sekaligus. */
+  function simpanBaris(idx: number, qty: number, harga: number) {
     const it = keranjang[idx];
     if (!it) return;
     const tolak = pesanStokTidakCukup(it.product_id, it.name, it.isi * qty, idx);
@@ -281,7 +291,7 @@ export default function Kasir() {
     setError('');
     setKeranjang((prev) => {
       const next = [...prev];
-      next[idx] = { ...next[idx], qty, harga, alasan_ubah_harga: alasan };
+      next[idx] = { ...next[idx], qty, harga };
       return next;
     });
     setEditBaris(null);
@@ -310,10 +320,6 @@ export default function Kasir() {
       }
       if (!Number.isInteger(it.harga) || it.harga < 0) {
         setError(`Harga "${it.name}" harus bilangan bulat dan tidak negatif.`);
-        return;
-      }
-      if (it.harga !== it.harga_asli && !it.alasan_ubah_harga.trim()) {
-        setError(`Perubahan harga "${it.name}" wajib disertai alasan.`);
         return;
       }
     }
@@ -532,19 +538,34 @@ export default function Kasir() {
                             </span>
                           </p>
                           <div className="mt-1 flex flex-wrap gap-1.5">
-                            {p.units.map((u) => (
-                              <button
-                                key={u.unit_id}
-                                type="button"
-                                // Label lengkap: teks yang terlihat ("pcs · Rp 2.700") tidak
-                                // menyebut nama barangnya, jadi pembaca layar butuh ini.
-                                aria-label={`Tambah ${p.name} ${u.unit_name}`}
-                                onClick={() => tambahItem(p, u)}
-                                className="min-h-sentuh rounded-md border border-teal-200 bg-teal-50 px-2.5 py-1.5 text-xs font-semibold text-teal-900 transition-colors hover:border-teal-400 active:bg-teal-100"
-                              >
-                                {u.unit_name} · <b className="font-bold tabular-nums">{rupiah(u.harga_jual)}</b>
-                              </button>
-                            ))}
+                            {p.units.map((u) => {
+                              const ketengan = u.harga_jual_ketengan && u.harga_jual_ketengan > 0 ? u.harga_jual_ketengan : 0;
+                              const adaKetengan = ketengan > 0 && ketengan !== u.harga_jual;
+                              return (
+                                <span key={u.unit_id} className="contents">
+                                  <button
+                                    type="button"
+                                    aria-label={`Tambah ${p.name} ${u.unit_name} harga grosir ${rupiah(u.harga_jual)}`}
+                                    onClick={() => tambahItem(p, u, u.harga_jual)}
+                                    className="min-h-sentuh rounded-md border border-teal-200 bg-teal-50 px-2.5 py-1.5 text-xs font-semibold text-teal-900 transition-colors hover:border-teal-400 active:bg-teal-100"
+                                  >
+                                    {u.unit_name} · <b className="font-bold tabular-nums">{rupiah(u.harga_jual)}</b>
+                                    <span className="ml-1 font-normal text-teal-800/70">harga grosir</span>
+                                  </button>
+                                  {adaKetengan && (
+                                    <button
+                                      type="button"
+                                      aria-label={`Tambah ${p.name} ${u.unit_name} harga ketengan ${rupiah(ketengan)}`}
+                                      onClick={() => tambahItem(p, u, ketengan)}
+                                      className="min-h-sentuh rounded-md border border-teal-200 bg-teal-50 px-2.5 py-1.5 text-xs font-semibold text-teal-900 transition-colors hover:border-teal-400 active:bg-teal-100"
+                                    >
+                                      {u.unit_name} · <b className="font-bold tabular-nums">{rupiah(ketengan)}</b>
+                                      <span className="ml-1 font-normal text-teal-800/70">harga ketengan</span>
+                                    </button>
+                                  )}
+                                </span>
+                              );
+                            })}
                           </div>
                         </div>
                       );
@@ -899,7 +920,7 @@ export default function Kasir() {
           item={keranjang[idxEdit]}
           onBatal={() => setEditBaris(null)}
           onHapus={() => hapusBaris(idxEdit)}
-          onSimpan={(qty, harga, alasan) => simpanBaris(idxEdit, qty, harga, alasan)}
+          onSimpan={(qty, harga) => simpanBaris(idxEdit, qty, harga)}
         />
       )}
     </div>
@@ -918,16 +939,14 @@ function DialogBaris({
   onBatal,
 }: {
   item: KeranjangItem;
-  onSimpan: (qty: number, harga: number, alasan: string) => void;
+  onSimpan: (qty: number, harga: number) => void;
   onHapus: () => void;
   onBatal: () => void;
 }) {
   const [qty, setQty] = useState(item.qty);
   const [harga, setHarga] = useState(String(item.harga));
-  const [alasan, setAlasan] = useState(item.alasan_ubah_harga);
   const nilai = parseUang(harga);
-  const hargaBerubah = nilai !== item.harga_asli;
-  const bolehSimpan = Number.isInteger(nilai) && nilai >= 0 && qty >= 1 && (!hargaBerubah || alasan.trim().length > 0);
+  const bolehSimpan = Number.isInteger(nilai) && nilai >= 0 && qty >= 1;
 
   return (
     <Modal open title={item.name} onClose={onBatal} width="max-w-md">
@@ -959,22 +978,6 @@ function DialogBaris({
           </div>
         </div>
 
-        {/* Kolom alasan hanya muncul kalau harganya memang diubah: alasan wajib untuk
-            perubahan harga, dan tidak ada gunanya kalau harga tetap. */}
-        {hargaBerubah && (
-          <div>
-            <Label>Alasan ubah harga (wajib)</Label>
-            <Input
-              value={alasan}
-              onChange={(e) => setAlasan(e.target.value)}
-              placeholder="mis. pembeli langganan, harga promo"
-            />
-            {!alasan.trim() && (
-              <p className="mt-1 text-xs text-red-700">Alasan wajib diisi.</p>
-            )}
-          </div>
-        )}
-
         <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
           <Button variant="ghost" ukuran="lg" className="!text-red-600 hover:!bg-red-50 hover:!text-red-700 sm:mr-auto" onClick={onHapus}>
             Hapus barang
@@ -985,7 +988,7 @@ function DialogBaris({
           <Button
             ukuran="lg"
             disabled={!bolehSimpan}
-            onClick={() => onSimpan(qty, nilai, hargaBerubah ? alasan.trim() : '')}
+            onClick={() => onSimpan(qty, nilai)}
           >
             Simpan
           </Button>

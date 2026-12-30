@@ -16,6 +16,7 @@ export interface DbProductUnit {
   unit_name: string;
   isi: number;
   harga_jual: number;
+  harga_jual_ketengan?: number;
   harga_modal?: number;
   barcode: string | null;
 }
@@ -61,6 +62,8 @@ export interface DbReceipt {
     product_id: number;
     name: string;
     unit_name: string;
+    /** Singkatan satuan (mis. "d" untuk dus); null = jatuh ke unit_name. */
+    unit_inisial?: string | null;
     qty: number;
     harga: number;
     subtotal: number;

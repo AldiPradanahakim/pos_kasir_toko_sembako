@@ -12,6 +12,7 @@ interface BarisUnit {
   unit_id: number;
   isi: string;
   harga_jual: string;
+  harga_jual_ketengan: string;
   harga_modal: string;
   barcode: string;
 }
@@ -20,6 +21,7 @@ const barisKosong = (unit_id: number): BarisUnit => ({
   unit_id,
   isi: '1',
   harga_jual: '',
+  harga_jual_ketengan: '',
   harga_modal: '',
   barcode: '',
 });
@@ -110,6 +112,7 @@ export default function Produk() {
         unit_id: u.unit_id,
         isi: String(u.isi),
         harga_jual: String(u.harga_jual),
+        harga_jual_ketengan: String(u.harga_jual_ketengan ?? ''),
         harga_modal: String(u.harga_modal ?? ''),
         barcode: u.barcode ?? '',
       })),
@@ -150,9 +153,10 @@ export default function Produk() {
         return;
       }
       const jual = parseUang(b.harga_jual);
+      const ketengan = parseUang(b.harga_jual_ketengan);
       const modal = parseUang(b.harga_modal);
-      if (!Number.isInteger(jual) || jual < 0 || !Number.isInteger(modal) || modal < 0) {
-        setError(`Baris ${i + 1}: harga jual/modal harus bilangan bulat tidak negatif.`);
+      if (!Number.isInteger(jual) || jual < 0 || !Number.isInteger(ketengan) || ketengan < 0 || !Number.isInteger(modal) || modal < 0) {
+        setError(`Baris ${i + 1}: harga jual/ketengan/modal harus bilangan bulat tidak negatif.`);
         return;
       }
     }
@@ -171,6 +175,7 @@ export default function Produk() {
         unit_id: b.unit_id,
         isi: parseInt(b.isi, 10),
         harga_jual: parseUang(b.harga_jual),
+        harga_jual_ketengan: parseUang(b.harga_jual_ketengan),
         harga_modal: parseUang(b.harga_modal),
         barcode: b.barcode.trim() || null,
       })),
@@ -190,7 +195,7 @@ export default function Produk() {
   }
 
   async function hapus(p: Product) {
-    if (!window.confirm(`Nonaktifkan produk "${p.name}"?`)) return;
+    if (!window.confirm(`Hapus produk "${p.name}"? Produk yang pernah dijual hanya akan dinonaktifkan.`)) return;
     setError('');
     try {
       await api.del(`/products/${p.id}`);
@@ -273,7 +278,8 @@ export default function Produk() {
                 {p.units.map((u) => (
                   <li key={u.unit_id} className="text-xs text-slate-600">
                     <span className="font-medium text-slate-800">{u.unit_name}</span> · isi {u.isi} · jual{' '}
-                    <b className="font-bold tabular-nums text-slate-900">{rupiah(u.harga_jual)}</b> · modal{' '}
+                    <b className="font-bold tabular-nums text-slate-900">{rupiah(u.harga_jual)}</b>
+                    {u.harga_jual_ketengan ? ` · ketengan ${rupiah(u.harga_jual_ketengan)}` : ''} · modal{' '}
                     <span className="tabular-nums">{rupiah(u.harga_modal)}</span>
                     {u.barcode ? ` · ${u.barcode}` : ''}
                   </li>
@@ -294,7 +300,7 @@ export default function Produk() {
                   className="!text-red-600 hover:!bg-red-50 hover:!text-red-700"
                   onClick={() => hapus(p)}
                 >
-                  Nonaktifkan
+                  Hapus
                 </Button>
               </div>
             </li>
@@ -328,7 +334,8 @@ export default function Produk() {
                       {p.units.map((u) => (
                         <li key={u.unit_id} className="text-xs text-slate-600">
                           <span className="font-medium text-slate-800">{u.unit_name}</span> · isi {u.isi} · jual{' '}
-                          <b className="font-bold tabular-nums text-slate-900">{rupiah(u.harga_jual)}</b> · modal{' '}
+                          <b className="font-bold tabular-nums text-slate-900">{rupiah(u.harga_jual)}</b>
+                          {u.harga_jual_ketengan ? ` · ketengan ${rupiah(u.harga_jual_ketengan)}` : ''} · modal{' '}
                           <span className="tabular-nums">{rupiah(u.harga_modal)}</span>
                           {u.barcode ? ` · ${u.barcode}` : ''}
                         </li>
@@ -368,7 +375,7 @@ export default function Produk() {
                       className="!text-red-600 hover:!bg-red-50 hover:!text-red-700"
                       onClick={() => hapus(p)}
                     >
-                      Nonaktifkan
+                      Hapus
                     </Button>
                   </td>
                 </tr>
@@ -475,7 +482,7 @@ export default function Produk() {
               {baris.map((b, i) => (
                 <div
                   key={i}
-                  className="grid min-w-0 grid-cols-1 gap-2 rounded-md border border-slate-200 p-2 sm:grid-cols-2 lg:grid-cols-6"
+                  className="grid min-w-0 grid-cols-1 gap-2 rounded-md border border-slate-200 p-2 sm:grid-cols-2 lg:grid-cols-7"
                 >
                   <div className="min-w-0">
                     <Label>Satuan</Label>
@@ -498,8 +505,12 @@ export default function Produk() {
                     />
                   </div>
                   <div className="min-w-0">
-                    <Label>Harga jual</Label>
+                    <Label>Harga jual (grosir)</Label>
                     <InputUang nilai={b.harga_jual} onNilai={(harga_jual) => ubahBaris(i, { harga_jual })} />
+                  </div>
+                  <div className="min-w-0">
+                    <Label>Harga jual ketengan</Label>
+                    <InputUang nilai={b.harga_jual_ketengan} onNilai={(harga_jual_ketengan) => ubahBaris(i, { harga_jual_ketengan })} />
                   </div>
                   <div className="min-w-0">
                     <Label>Harga modal</Label>

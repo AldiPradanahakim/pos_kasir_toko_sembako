@@ -1,12 +1,19 @@
 package id.tokohakim.pos;
 
+import android.Manifest;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothDevice;
+import android.bluetooth.BluetoothSocket;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.net.DhcpInfo;
 import android.net.Uri;
+import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
@@ -21,6 +28,7 @@ import android.webkit.ValueCallback;
 import android.webkit.WebView;
 import android.widget.Toast;
 
+import androidx.core.app.ActivityCompat;
 import androidx.core.content.FileProvider;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
@@ -28,10 +36,26 @@ import androidx.core.view.WindowInsetsCompat;
 
 import com.getcapacitor.BridgeActivity;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public class MainActivity extends BridgeActivity {
 
@@ -42,6 +66,7 @@ public class MainActivity extends BridgeActivity {
         if (webView != null) {
             webView.addJavascriptInterface(new PrintBridge(), "AndroidPrint");
             webView.addJavascriptInterface(new ShareBridge(), "AndroidShare");
+            webView.addJavascriptInterface(new EscPosBridge(), "AndroidEscPos");
             pasangInsetKeyboard(webView);
         }
     }
@@ -352,5 +377,297 @@ public class MainActivity extends BridgeActivity {
             bersih = bersih.substring(0, 120);
         }
         return bersih;
+    }
+
+    /**
+     * Cetak langsung ESC/POS ke printer thermal 58mm lewat Bluetooth SPP atau WiFi (TCP 9100).
+     * Semua method mengembalikan JSON; I/O socket dijalankan di thread latar dengan
+     * CountDownLatch agar hasil tetap sinkron ke JavaScript.
+     */
+    private final class EscPosBridge {
+
+        private static final int KODE_IZIN_BT = 1001;
+        private static final String UUID_SPP = "00001101-0000-1000-8000-00805F9B34FB";
+        private static final int BATAS_WAKTU_DETIK = 12;
+
+        @JavascriptInterface
+        public String status() {
+            try {
+                BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+                JSONObject out = new JSONObject();
+                out.put("ok", true);
+                out.put("bluetooth", adapter != null ? 1 : 0);
+                out.put("wifi", 1);
+                out.put("sdk", Build.VERSION.SDK_INT);
+                return out.toString();
+            } catch (Exception ex) {
+                return "{\"ok\":false,\"error\":\"Gagal membaca status perangkat.\"}";
+            }
+        }
+
+        @JavascriptInterface
+        public String mintaIzinBluetooth() {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                return "{\"ok\":true}";
+            }
+            final String[] perlu = { Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN };
+            final List<String> belum = new ArrayList<>();
+            for (String izin : perlu) {
+                if (ActivityCompat.checkSelfPermission(MainActivity.this, izin) != PackageManager.PERMISSION_GRANTED) {
+                    belum.add(izin);
+                }
+            }
+            if (belum.isEmpty()) {
+                return "{\"ok\":true}";
+            }
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    if (!isFinishing() && !isDestroyed()) {
+                        ActivityCompat.requestPermissions(MainActivity.this, belum.toArray(new String[0]), KODE_IZIN_BT);
+                    }
+                }
+            });
+            return "{\"ok\":false,\"error\":\"Izinkan akses perangkat di dekatnya, lalu ketuk Pindai lagi.\"}";
+        }
+
+        @JavascriptInterface
+        public String daftarBluetooth() {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                    && ActivityCompat.checkSelfPermission(MainActivity.this, Manifest.permission.BLUETOOTH_CONNECT)
+                        != PackageManager.PERMISSION_GRANTED) {
+                return "{\"ok\":false,\"error\":\"Izin Bluetooth belum diberikan. Ketuk \\\"Izinkan\\\" lalu pindai lagi.\"}";
+            }
+            BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+            if (adapter == null) {
+                return "{\"ok\":false,\"error\":\"Bluetooth tidak tersedia di perangkat ini.\"}";
+            }
+            try {
+                Set<BluetoothDevice> set = adapter.getBondedDevices();
+                JSONArray arr = new JSONArray();
+                List<BluetoothDevice> perangkat = new ArrayList<>(set);
+                Collections.sort(perangkat, new Comparator<BluetoothDevice>() {
+                    @Override
+                    public int compare(BluetoothDevice a, BluetoothDevice b) {
+                        String na = nama(a);
+                        String nb = nama(b);
+                        return na.compareToIgnoreCase(nb);
+                    }
+                });
+                for (BluetoothDevice d : perangkat) {
+                    JSONObject o = new JSONObject();
+                    o.put("nama", nama(d));
+                    o.put("alamat", d.getAddress());
+                    arr.put(o);
+                }
+                JSONObject out = new JSONObject();
+                out.put("ok", true);
+                out.put("perangkat", arr);
+                return out.toString();
+            } catch (Exception ex) {
+                return "{\"ok\":false,\"error\":\"Gagal memindai perangkat Bluetooth.\"}";
+            }
+        }
+
+        private String nama(BluetoothDevice d) {
+            String n = d.getName();
+            return (n == null || n.trim().isEmpty()) ? "Perangkat tanpa nama" : n;
+        }
+
+        @JavascriptInterface
+        public String cetakBluetooth(String alamat, String base64) {
+            if (alamat == null || alamat.trim().isEmpty() || base64 == null || base64.isEmpty()) {
+                return "{\"ok\":false,\"error\":\"Alamat printer atau data kosong.\"}";
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                    && ActivityCompat.checkSelfPermission(MainActivity.this, Manifest.permission.BLUETOOTH_CONNECT)
+                        != PackageManager.PERMISSION_GRANTED) {
+                return "{\"ok\":false,\"error\":\"Izin Bluetooth belum diberikan.\"}";
+            }
+            final byte[] data;
+            try {
+                data = Base64.decode(base64, Base64.DEFAULT);
+            } catch (IllegalArgumentException ex) {
+                return "{\"ok\":false,\"error\":\"Data cetak tidak valid.\"}";
+            }
+            final String alamatBersih = alamat.trim();
+            final CountDownLatch selesai = new CountDownLatch(1);
+            final String[] hasil = new String[1];
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    BluetoothSocket socket = null;
+                    try {
+                        BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+                        if (adapter == null) {
+                            hasil[0] = "{\"ok\":false,\"error\":\"Bluetooth tidak tersedia di perangkat ini.\"}";
+                            return;
+                        }
+                        BluetoothDevice device = adapter.getRemoteDevice(alamatBersih);
+                        socket = device.createRfcommSocketToServiceRecord(UUID.fromString(UUID_SPP));
+                        socket.connect();
+                        OutputStream out = socket.getOutputStream();
+                        out.write(data);
+                        out.flush();
+                        hasil[0] = "{\"ok\":true}";
+                    } catch (IOException ex) {
+                        hasil[0] = "{\"ok\":false,\"error\":\"Gagal menyambung ke printer: " + pesanSingkat(ex) + ".\"}";
+                    } catch (Exception ex) {
+                        hasil[0] = "{\"ok\":false,\"error\":\"Gagal mengirim data ke printer.\"}";
+                    } finally {
+                        if (socket != null) {
+                            try {
+                                socket.close();
+                            } catch (IOException diabaikan) {
+                                // Abaikan.
+                            }
+                        }
+                        selesai.countDown();
+                    }
+                }
+            }).start();
+            return tunggu(selesai, hasil);
+        }
+
+        @JavascriptInterface
+        public String cetakWifi(String host, int port, String base64) {
+            if (host == null || host.trim().isEmpty() || base64 == null || base64.isEmpty()) {
+                return "{\"ok\":false,\"error\":\"Alamat printer atau data kosong.\"}";
+            }
+            final String hostBersih = host.trim();
+            final int portEfektif = port > 0 ? port : 9100;
+            final byte[] data;
+            try {
+                data = Base64.decode(base64, Base64.DEFAULT);
+            } catch (IllegalArgumentException ex) {
+                return "{\"ok\":false,\"error\":\"Data cetak tidak valid.\"}";
+            }
+            final CountDownLatch selesai = new CountDownLatch(1);
+            final String[] hasil = new String[1];
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    Socket socket = null;
+                    try {
+                        socket = new Socket();
+                        socket.connect(new InetSocketAddress(hostBersih, portEfektif), 5000);
+                        OutputStream out = socket.getOutputStream();
+                        out.write(data);
+                        out.flush();
+                        hasil[0] = "{\"ok\":true}";
+                    } catch (IOException ex) {
+                        hasil[0] = "{\"ok\":false,\"error\":\"Gagal menyambung ke printer: " + pesanSingkat(ex) + ".\"}";
+                    } catch (Exception ex) {
+                        hasil[0] = "{\"ok\":false,\"error\":\"Gagal mengirim data ke printer.\"}";
+                    } finally {
+                        if (socket != null) {
+                            try {
+                                socket.close();
+                            } catch (IOException diabaikan) {
+                                // Abaikan.
+                            }
+                        }
+                        selesai.countDown();
+                    }
+                }
+            }).start();
+            return tunggu(selesai, hasil);
+        }
+
+        @JavascriptInterface
+        public String cariWifi() {
+            try {
+                WifiManager wifi = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+                if (wifi == null) {
+                    return "{\"ok\":false,\"error\":\"WiFi tidak tersedia di perangkat ini.\"}";
+                }
+                DhcpInfo dhcp = wifi.getDhcpInfo();
+                if (dhcp == null || dhcp.ipAddress == 0) {
+                    return "{\"ok\":false,\"error\":\"HP belum terhubung ke WiFi. Hubungkan HP ke WiFi yang sama dengan printer.\"}";
+                }
+                final int ipSendiri = dhcp.ipAddress;
+                final int jaringan = ipSendiri & dhcp.netmask;
+                final AtomicBoolean ditemukan = new AtomicBoolean(false);
+                final String[] hasil = new String[1];
+                final CountDownLatch selesai = new CountDownLatch(254);
+                ExecutorService pool = Executors.newFixedThreadPool(32);
+                for (int h = 1; h <= 254; h++) {
+                    final int hostInt = jaringan | h;
+                    if (hostInt == ipSendiri) {
+                        selesai.countDown();
+                        continue;
+                    }
+                    final String host = inetToString(hostInt);
+                    pool.execute(new Runnable() {
+                        @Override
+                        public void run() {
+                            try {
+                                if (!ditemukan.get()) {
+                                    Socket s = new Socket();
+                                    try {
+                                        s.connect(new InetSocketAddress(host, 9100), 300);
+                                        if (ditemukan.compareAndSet(false, true)) {
+                                            hasil[0] = "{\"ok\":true,\"host\":\"" + host + "\"}";
+                                        }
+                                    } catch (Exception diabaikan) {
+                                        // Bukan printer di alamat ini.
+                                    } finally {
+                                        try {
+                                            s.close();
+                                        } catch (IOException diabaikan2) {
+                                            // Abaikan.
+                                        }
+                                    }
+                                }
+                            } finally {
+                                selesai.countDown();
+                            }
+                        }
+                    });
+                }
+                pool.shutdown();
+                try {
+                    selesai.await(8, TimeUnit.SECONDS);
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                }
+                pool.shutdownNow();
+                if (hasil[0] == null) {
+                    return "{\"ok\":false,\"error\":\"Printer WiFi tidak ditemukan. Pastikan printer terhubung ke WiFi yang sama dengan HP.\"}";
+                }
+                return hasil[0];
+            } catch (Exception ex) {
+                return "{\"ok\":false,\"error\":\"Gagal mencari printer WiFi.\"}";
+            }
+        }
+
+        /** Android menyimpan DhcpInfo.ipAddress/netmask dalam little-endian. */
+        private String inetToString(int alamat) {
+            return (alamat & 0xff) + "." + ((alamat >> 8) & 0xff) + "." + ((alamat >> 16) & 0xff) + "." + ((alamat >> 24) & 0xff);
+        }
+
+        private String tunggu(CountDownLatch selesai, String[] hasil) {
+            try {
+                if (!selesai.await(BATAS_WAKTU_DETIK, TimeUnit.SECONDS)) {
+                    return "{\"ok\":false,\"error\":\"Waktu koneksi habis.\"}";
+                }
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                return "{\"ok\":false,\"error\":\"Cetak dibatalkan.\"}";
+            }
+            return hasil[0] == null ? "{\"ok\":false,\"error\":\"Gagal mencetak.\"}" : hasil[0];
+        }
+
+        private String pesanSingkat(IOException ex) {
+            String m = ex.getMessage();
+            if (m == null || m.trim().isEmpty()) {
+                return ex.getClass().getSimpleName();
+            }
+            int baris = m.indexOf('\n');
+            if (baris >= 0) {
+                m = m.substring(0, baris);
+            }
+            return m.length() > 90 ? m.substring(0, 90) : m;
+        }
     }
 }

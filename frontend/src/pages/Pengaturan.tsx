@@ -10,6 +10,7 @@ import {
   InputPassword,
   Label,
   PageHeader,
+  Select,
   Stat,
   Textarea,
 } from '../components/ui';
@@ -19,6 +20,18 @@ import { gantiPasswordSendiri } from '../lib/authLocal';
 import { buatPaketBackup, pulihkanPaketBackup } from '../lib/backup';
 import { simpanTeks } from '../lib/berkas';
 import { diAplikasiNative } from '../lib/native';
+import {
+  bacaKonfigurasiPrinter,
+  cariPrinterWifi,
+  daftarPerangkatBluetooth,
+  hapusKonfigurasiPrinter,
+  mintaIzinBluetooth,
+  simpanKonfigurasiPrinter,
+  thermalDidukung,
+  ujiCetak,
+  type KonfigurasiPrinter,
+  type PerangkatBluetooth,
+} from '../lib/printer';
 import { dekripsiBackup, enkripsiBackup, validasiPassword } from '../lib/security';
 import { useAuth } from '../store';
 
@@ -67,6 +80,82 @@ export default function Pengaturan() {
   const [errorReset, setErrorReset] = useState('');
   const [loadingReset, setLoadingReset] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  const dukungThermal = thermalDidukung();
+  const [cfgPrinter, setCfgPrinter] = useState<KonfigurasiPrinter | null>(null);
+  const [modePrinter, setModePrinter] = useState<'bluetooth' | 'wifi'>('bluetooth');
+  const [galatPrinter, setGalatPrinter] = useState('');
+  const [suksesPrinter, setSuksesPrinter] = useState('');
+  const [memuatPrinter, setMemuatPrinter] = useState(false);
+  const [mencetakUji, setMencetakUji] = useState(false);
+
+  useEffect(() => {
+    const k = bacaKonfigurasiPrinter();
+    setCfgPrinter(k);
+    if (k) setModePrinter(k.mode);
+  }, []);
+
+  /** Pilih perangkat yang paling mungkin printer: nama mengandung kata printer, selain itu yang pertama. */
+  function pilihPrinter(daftar: PerangkatBluetooth[]): PerangkatBluetooth {
+    const pola = /printer|print|rpp|pt-?[0-9]|58|80|thermal|pos|receipt|struk|mini/i;
+    return daftar.find((p) => pola.test(p.nama)) ?? daftar[0];
+  }
+
+  async function pindaiPrinter() {
+    setGalatPrinter('');
+    setSuksesPrinter('');
+    setMemuatPrinter(true);
+    try {
+      if (modePrinter === 'bluetooth') {
+        // Android 12+ butuh izin runtime BLUETOOTH_CONNECT; dialog sistem muncul di sini.
+        if (!mintaIzinBluetooth()) {
+          setGalatPrinter('Izinkan akses perangkat di dekatnya, lalu ketuk Pindai lagi.');
+          return;
+        }
+        const daftar = await daftarPerangkatBluetooth();
+        if (!daftar.length) {
+          setGalatPrinter('Tidak ada perangkat Bluetooth yang terpasang. Pasangkan printer di setelan HP terlebih dahulu.');
+          return;
+        }
+        const dipilih = pilihPrinter(daftar);
+        const k: KonfigurasiPrinter = { mode: 'bluetooth', alamat: dipilih.alamat, nama: dipilih.nama };
+        simpanKonfigurasiPrinter(k);
+        setCfgPrinter(k);
+        setSuksesPrinter(`Tersambung ke ${dipilih.nama}. Ketuk Uji Cetak untuk memastikan.`);
+      } else {
+        const host = await cariPrinterWifi();
+        const k: KonfigurasiPrinter = { mode: 'wifi', host, port: 9100 };
+        simpanKonfigurasiPrinter(k);
+        setCfgPrinter(k);
+        setSuksesPrinter(`Ditemukan printer WiFi di ${host}. Ketuk Uji Cetak untuk memastikan.`);
+      }
+    } catch (e) {
+      setGalatPrinter(e instanceof Error ? e.message : 'Gagal memindai printer.');
+    } finally {
+      setMemuatPrinter(false);
+    }
+  }
+
+  async function cetakUji() {
+    if (!cfgPrinter || mencetakUji) return;
+    setGalatPrinter('');
+    setSuksesPrinter('');
+    setMencetakUji(true);
+    try {
+      const hasil = await ujiCetak(cfgPrinter);
+      if (hasil.ok) setSuksesPrinter('Uji cetak berhasil. Periksa kertas di printer.');
+      else setGalatPrinter(hasil.error || 'Gagal mencetak.');
+    } finally {
+      setMencetakUji(false);
+    }
+  }
+
+  function hapusPrinter() {
+    hapusKonfigurasiPrinter();
+    setCfgPrinter(null);
+    setGalatPrinter('');
+    setSuksesPrinter('Printer dihapus.');
+  }
 
   useEffect(() => {
     setTokoNama(setting?.toko_nama ?? '');
@@ -276,6 +365,53 @@ export default function Pengaturan() {
         </Card>
       )}
 
+      {dukungThermal && (
+        <Card
+          title="Printer Thermal (Bluetooth / WiFi)"
+          description="Cetak struk 58mm langsung ke printer, tanpa dialog."
+        >
+          <div className="space-y-3">
+            <div>
+              <Label>Koneksi</Label>
+              <Select value={modePrinter} onChange={(e) => setModePrinter(e.target.value === 'wifi' ? 'wifi' : 'bluetooth')}>
+                <option value="bluetooth">Bluetooth</option>
+                <option value="wifi">WiFi</option>
+              </Select>
+            </div>
+
+            <p className="text-xs leading-5 text-slate-600">
+              {modePrinter === 'bluetooth'
+                ? 'Pastikan printer sudah terpasang (paired) di setelan Bluetooth HP, lalu ketuk Pindai.'
+                : 'Pastikan HP dan printer terhubung ke WiFi yang sama, lalu ketuk Pindai.'}
+            </p>
+
+            <Button type="button" variant="secondary" onClick={() => void pindaiPrinter()} disabled={memuatPrinter}>
+              {memuatPrinter ? 'Memindai…' : 'Pindai Perangkat'}
+            </Button>
+
+            {cfgPrinter && (
+              <p className="text-xs text-slate-600">
+                Terpasang: {cfgPrinter.mode === 'bluetooth' ? `Bluetooth — ${cfgPrinter.nama ?? cfgPrinter.alamat ?? ''}` : `WiFi — ${cfgPrinter.host}:${cfgPrinter.port ?? 9100}`}
+              </p>
+            )}
+
+            {galatPrinter && <Alert>{galatPrinter}</Alert>}
+            {suksesPrinter && <Alert tone="sukses">{suksesPrinter}</Alert>}
+
+            <div className="flex flex-wrap justify-end gap-2">
+              {cfgPrinter && (
+                <Button type="button" variant="danger" onClick={hapusPrinter}>
+                  Hapus
+                </Button>
+              )}
+              <Button type="button" onClick={() => void cetakUji()} disabled={!cfgPrinter || mencetakUji}>
+                {mencetakUji ? 'Mencetak…' : 'Uji Cetak'}
+              </Button>
+            </div>
+          </div>
+        </Card>
+      )}
+
       <Card title="Identitas Toko" description="Tampil di struk dan laporan.">
         <form onSubmit={simpan} className="space-y-3">
           <div className="grid gap-3 sm:grid-cols-2">
@@ -432,25 +568,6 @@ export default function Pengaturan() {
         </div>
       </Card>
 
-      <Card title="Keamanan" description="Perlindungan data bawaan aplikasi.">
-        <ul className="grid gap-2 text-xs leading-5 text-slate-600 sm:grid-cols-2">
-          <li className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
-            Password di-hash PBKDF2-SHA256 210.000 iterasi + salt acak.
-          </li>
-          <li className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
-            Login dikunci 5 menit setelah 5 percobaan gagal.
-          </li>
-          <li className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
-            Sesi berakhir saat aplikasi ditutup dan terkunci otomatis setelah 10 menit idle.
-          </li>
-          <li className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
-            Backup terenkripsi AES-256-GCM; integritas diverifikasi saat dipulihkan.
-          </li>
-          <li className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 sm:col-span-2">
-            Tidak ada koneksi server dan tidak ada token permanen di perangkat.
-          </li>
-        </ul>
-      </Card>
     </div>
   );
 }

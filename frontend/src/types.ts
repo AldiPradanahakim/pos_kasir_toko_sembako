@@ -34,6 +34,8 @@ export interface ProductUnit {
   unit_name: string;
   isi: number;
   harga_jual: number;
+  /** Harga jual ketengan/eceran; 0/kosong = tidak dibedakan dari harga jual grosir. */
+  harga_jual_ketengan?: number;
   /** Harga kulak. Server tidak mengirimkannya ke perangkat berperan kasir. */
   harga_modal?: number;
   barcode: string | null;

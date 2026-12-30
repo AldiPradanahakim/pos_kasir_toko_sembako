@@ -4,8 +4,9 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { Alert, Button, Card } from '../components/ui';
 import { bacaSettings, db } from '../db';
 import { bagikanGambar, bagikanTeks, simpanBerkas } from '../lib/berkas';
-import { formatTanggalJam, labelMetode, rupiah } from '../lib/format';
+import { formatTanggalJam, labelMetode, qtySatuanStruk, rupiah } from '../lib/format';
 import { cetakHalaman } from '../lib/print';
+import { bacaKonfigurasiPrinter, cetakStruk, thermalDidukung } from '../lib/printer';
 import { buatGambarStruk } from '../lib/strukGambar';
 
 export default function Struk() {
@@ -15,6 +16,22 @@ export default function Struk() {
   const setting = useLiveQuery(() => bacaSettings(), []);
   const [berbagi, setBerbagi] = useState(false);
   const [galatBagikan, setGalatBagikan] = useState('');
+  const [sedangCetak, setSedangCetak] = useState(false);
+  const [galatCetak, setGalatCetak] = useState('');
+
+  const pakaiThermal = thermalDidukung() && bacaKonfigurasiPrinter() !== null;
+
+  async function cetakThermal() {
+    if (!data || sedangCetak) return;
+    setGalatCetak('');
+    setSedangCetak(true);
+    try {
+      const hasil = await cetakStruk(data, setting, { tanpaBayar });
+      if (!hasil.ok) setGalatCetak(hasil.error || 'Gagal mencetak.');
+    } finally {
+      setSedangCetak(false);
+    }
+  }
 
   const jumlahBarang = data?.items.length ?? 0;
   const jumlahQty = data?.items.reduce((s, it) => s + it.qty, 0) ?? 0;
@@ -63,14 +80,21 @@ export default function Struk() {
               Kasir
             </Button>
           </Link>
-          <Button ukuran="lg" onClick={() => void cetakHalaman()}>
-            Cetak / PDF
-          </Button>
+          {pakaiThermal ? (
+            <Button ukuran="lg" disabled={sedangCetak} onClick={() => void cetakThermal()}>
+              {sedangCetak ? 'Mencetak…' : 'Cetak'}
+            </Button>
+          ) : (
+            <Button ukuran="lg" onClick={() => void cetakHalaman()}>
+              Cetak / PDF
+            </Button>
+          )}
           <Button variant="secondary" ukuran="lg" className="col-span-2" disabled={berbagi} onClick={() => void bagikan()}>
             {berbagi ? 'Menyiapkan struk…' : 'Bagikan ke WhatsApp / Aplikasi'}
           </Button>
         </div>
         {galatBagikan && <Alert>{galatBagikan}</Alert>}
+        {galatCetak && <Alert>{galatCetak}</Alert>}
       </div>
 
       <Card className="no-print">
@@ -85,13 +109,7 @@ export default function Struk() {
       <div className="area-cetak flex justify-center">
         <div className="struk rounded-md border border-slate-300 bg-white p-3">
           <div className="text-center">
-            <img
-              src="/logo-toko-hakim-hitam.svg"
-              alt=""
-              aria-hidden="true"
-              className="mx-auto mb-1 block w-[150px]"
-            />
-            <p className="text-[13px] font-bold uppercase">{setting?.toko_nama || 'Toko Hakim'}</p>
+            <p className="uppercase">{setting?.toko_nama || 'Toko Hakim'}</p>
             {setting?.alamat && <p>{setting?.alamat}</p>}
             {setting?.telepon && <p>Telp {setting?.telepon}</p>}
           </div>
@@ -118,15 +136,10 @@ export default function Struk() {
           <div className="garis" />
 
           {data.items.map((it, i) => (
-            <div key={`${it.product_id}-${i}`} className="mb-1">
-              <p>{it.name}</p>
-              <div className="flex justify-between">
-                <span>
-                  {it.qty} {it.unit_name} x {rupiah(it.harga)}
-                </span>
-                <span>{rupiah(it.subtotal)}</span>
-              </div>
-              {it.alasan_ubah_harga && <p className="pl-2">* harga diubah: {it.alasan_ubah_harga}</p>}
+            <div key={`${it.product_id}-${i}`} className="flex items-baseline justify-between gap-2">
+              <span className="min-w-0 flex-1 break-words">{it.name}</span>
+              <span className="shrink-0 text-right tabular-nums">{qtySatuanStruk(it.qty, it.unit_name, it.unit_inisial)}</span>
+              <span className="shrink-0 text-right tabular-nums">{rupiah(it.subtotal)}</span>
             </div>
           ))}
 
@@ -137,7 +150,7 @@ export default function Struk() {
               {jumlahBarang} barang · {jumlahQty} qty
             </span>
           </div>
-          <div className="flex justify-between font-bold">
+          <div className="flex justify-between">
             <span>TOTAL</span>
             <span>{rupiah(data.total)}</span>
           </div>

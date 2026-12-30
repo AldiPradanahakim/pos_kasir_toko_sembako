@@ -30,6 +30,7 @@ function barisProductUnit(productId: number, product: Product) {
     unit_name: u.unit_name,
     isi: u.isi,
     harga_jual: u.harga_jual,
+    harga_jual_ketengan: u.harga_jual_ketengan ?? 0,
     harga_modal: u.harga_modal ?? 0,
     barcode: u.barcode ?? null,
   }));

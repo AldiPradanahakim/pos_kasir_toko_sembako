@@ -70,10 +70,12 @@ function parseUnitsLokal(raw: unknown): ProductUnit[] {
     const unitId = bulat(u.unit_id);
     const isi = bulat(u.isi);
     const jual = bulat(u.harga_jual);
+    const ketengan = bulat(u.harga_jual_ketengan);
     const modal = bulat(u.harga_modal);
     if (unitId === null) gagal(422, 'unit_id satuan tidak valid');
     if (isi === null || isi <= 0) gagal(422, 'isi harus bilangan bulat lebih dari 0');
     if (jual === null || jual < 0) gagal(422, 'harga_jual harus bilangan bulat >= 0');
+    if (ketengan === null || ketengan < 0) gagal(422, 'harga_jual_ketengan harus bilangan bulat >= 0');
     if (modal === null || modal < 0) gagal(422, 'harga_modal harus bilangan bulat >= 0');
     if (seen.has(unitId!)) gagal(422, 'Satuan yang sama tidak boleh muncul dua kali');
     seen.add(unitId!);
@@ -82,6 +84,7 @@ function parseUnitsLokal(raw: unknown): ProductUnit[] {
       unit_name: '',
       isi: isi!,
       harga_jual: jual!,
+      harga_jual_ketengan: ketengan!,
       harga_modal: modal!,
       barcode: teks(u.barcode),
     };
@@ -173,6 +176,7 @@ export async function simpanProdukLokal(id: number | null, body: Record<string, 
         unit_name: u.unit_name,
         isi: u.isi,
         harga_jual: u.harga_jual,
+        harga_jual_ketengan: u.harga_jual_ketengan ?? 0,
         harga_modal: u.harga_modal,
         barcode: u.barcode,
       })),
@@ -184,7 +188,7 @@ export async function simpanProdukLokal(id: number | null, body: Record<string, 
   });
   await catatAudit(id === null ? 'products.create' : 'products.update', 'products', Number(hasil.id), {
     nama: hasil.name,
-    harga: hasil.units.map((u) => ({ unit_id: u.unit_id, harga_jual: u.harga_jual, harga_modal: u.harga_modal })),
+    harga: hasil.units.map((u) => ({ unit_id: u.unit_id, harga_jual: u.harga_jual, harga_jual_ketengan: u.harga_jual_ketengan ?? 0, harga_modal: u.harga_modal })),
     izin_minus: hasil.izin_minus === true,
   });
   return hasil;
@@ -193,8 +197,23 @@ export async function simpanProdukLokal(id: number | null, body: Record<string, 
 export async function hapusProdukLokal(id: number): Promise<void> {
   const ada = await db.products.get(id);
   if (!ada) gagal(404, 'Produk tidak ditemukan');
-  await db.products.put({ ...ada!, is_active: false });
-  await catatAudit('products.nonaktif', 'products', id);
+  // Produk yang pernah terjual/bergerak stoknya tidak boleh dihapus permanen supaya
+  // riwayat & laporan tetap utuh; cukup dinonaktifkan. Produk tanpa riwayat dihapus bersih.
+  const adaRiwayat =
+    (await db.stockMovements.where('product_id').equals(id).count()) > 0 ||
+    (await db.saleItems.where('product_id').equals(id).count()) > 0;
+  if (adaRiwayat) {
+    await db.products.put({ ...ada!, is_active: false });
+    await catatAudit('products.nonaktif', 'products', id);
+    return;
+  }
+  await db.transaction('rw', [db.products, db.productUnits, db.cachedStock, db.productAliases], async () => {
+    await db.productUnits.where('product_id').equals(id).delete();
+    await db.cachedStock.delete(id);
+    await db.productAliases.where('product_id').equals(id).delete();
+    await db.products.delete(id);
+  });
+  await catatAudit('products.delete', 'products', id);
 }
 
 export async function patchProdukLokal(id: number, body: Record<string, unknown>): Promise<Product> {
@@ -607,6 +626,12 @@ export async function simpanPenjualanLokal(
   const user = await pengguna();
   const now = args.created_at ?? new Date().toISOString();
 
+  // Singkatan satuan (mis. "d" untuk dus) dipakai kolom qty struk; diambil dari master satuan.
+  const inisialSatuan = new Map<number, string>();
+  for (const u of await db.units.toArray()) {
+    if (u.inisial?.trim()) inisialSatuan.set(u.id, u.inisial.trim());
+  }
+
   return db.transaction(
     'rw',
     [
@@ -646,9 +671,10 @@ export async function simpanPenjualanLokal(
         if (qty === null || qty <= 0) gagal(422, 'qty item harus bilangan bulat lebih dari 0');
         const hargaInput = bulat(raw.harga);
         if (hargaInput === null || hargaInput < 0) gagal(422, 'harga item harus bilangan bulat >= 0');
-        const berbeda = hargaInput !== unit!.harga_jual;
-        const alasan = teks(raw.alasan_ubah_harga);
-        if (berbeda && !alasan) gagal(422, 'Harga diubah tapi alasan_ubah_harga belum diisi');
+        // Grosir dan ketengan sama-sama harga resmi dari master produk; hanya harga yang
+        // diketik manual di luar keduanya yang dianggap "diubah".
+        const ketengan = unit!.harga_jual_ketengan ?? 0;
+        const berbeda = hargaInput !== unit!.harga_jual && !(ketengan > 0 && hargaInput === ketengan);
         const line = {
           product: product!,
           unit: unit!,
@@ -656,7 +682,7 @@ export async function simpanPenjualanLokal(
           harga: hargaInput!,
           hargaAsli: unit!.harga_jual,
           hargaModal: unit!.harga_modal ?? 0,
-          alasan: berbeda ? alasan : null,
+          alasan: null,
           hargaDiubah: berbeda,
         };
         total += line.harga * line.qty;
@@ -802,6 +828,7 @@ export async function simpanPenjualanLokal(
           product_id: l.product.id,
           name: l.product.name,
           unit_name: l.unit.unit_name,
+          unit_inisial: inisialSatuan.get(l.unit.unit_id) ?? null,
           qty: l.qty,
           harga: l.harga,
           subtotal: l.harga * l.qty,
