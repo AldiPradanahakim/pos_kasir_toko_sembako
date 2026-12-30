@@ -5,21 +5,15 @@ import LaporanTutupKas from '../components/LaporanTutupKas';
 import ScanNotaKasir from '../components/ScanNotaKasir';
 import { ActionBar, Alert, Button, Card, Input, InputUang, Kosong, Label, Modal } from '../components/ui';
 import { db } from '../db';
+import { hapusSaleLokal } from '../lib/transaksiLokal';
 import { rupiah, parseUang } from '../lib/format';
 import { useShift } from '../lib/shift';
 import { useAuth, useUi } from '../store';
 import { hitungStok, simpanPenjualan, type KeranjangItem } from '../sync';
-import type { Product, ProductUnit, Shift, StockRow } from '../types';
+import type { Product, ProductUnit, StockRow } from '../types';
 
 /** Banyak hasil pencarian yang ditampilkan sekaligus di bawah kotak cari. */
 const MAKS_HASIL = 8;
-
-/**
- * Nama tuan/nyonya hanya boleh huruf (beserta spasi dan tanda baca nama: . ' -).
- * Kolom ini disaring di layar kasir saja, TIDAK di server: transaksi offline yang sudah
- * antre tidak boleh ditolak server gara-gara nama, karena itu berarti penjualannya hilang.
- */
-const BUKAN_HURUF = /[^\p{L}\s.'-]/gu;
 
 /**
  * Harga yang dipakai kasir untuk penjualan eceran (pelanggan biasa): harga ketengan
@@ -34,8 +28,8 @@ export default function Kasir() {
   const navigate = useNavigate();
   const user = useAuth((s) => s.user);
   const setMenuTersembunyi = useUi((s) => s.setMenuTersembunyi);
-  const perintahKas = useUi((s) => s.perintahKas);
-  const mintaKas = useUi((s) => s.mintaKas);
+  const laporanTutup = useUi((s) => s.laporanTutup);
+  const setLaporanTutup = useUi((s) => s.setLaporanTutup);
 
   const products = useLiveQuery(
     () => db.products.filter((p) => p.is_active !== false).toArray(),
@@ -49,12 +43,31 @@ export default function Kasir() {
   const [cari, setCari] = useState('');
   const [keranjang, setKeranjang] = useState<KeranjangItem[]>([]);
   const [dibayar, setDibayar] = useState('');
+  const draft = useUi((s) => s.draftKasir);
+  const aturDraft = useUi((s) => s.aturDraftKasir);
   const [namaPelanggan, setNamaPelanggan] = useState('');
+  /** Transaksi lama yang sedang diulang dari halaman struk; dihapus sebelum disimpan ulang. */
+  const [drafAsal, setDrafAsal] = useState<{ saleId: number | null; uuid: string | null } | null>(null);
+  useEffect(() => {
+    if (!draft) return;
+    // Data produk sudah termuat: unit_id/isi dipulihkan dari nama satuan bila perlu.
+    setKeranjang(
+      draft.items.map((it) => {
+        const p = produkById.get(it.product_id);
+        const u = it.unit_id > 0 ? p?.units.find((x) => x.unit_id === it.unit_id) : p?.units.find((x) => x.unit_name === it.unit_name);
+        return u ? { ...it, unit_id: u.unit_id, isi: u.isi, unit_name: u.unit_name } : it;
+      }),
+    );
+    setDibayar(draft.dibayar);
+    setNamaPelanggan(draft.nama_pelanggan ?? '');
+    if (draft.dariUuid || draft.dariSaleId) {
+      setDrafAsal({ saleId: draft.dariSaleId ?? null, uuid: draft.dariUuid ?? null });
+    }
+    aturDraft(null);
+  }, [draft, aturDraft, produkById]);
   /** true = jumlah dibayar belum diketahui; struk dicetak hanya dengan TOTAL. */
   const [tanpaBayar, setTanpaBayar] = useState(false);
   const [pesan, setPesan] = useState('');
-  /** Laporan satu-satunya yang dilihat kasir: hasil tutup kas yang baru saja dia lakukan. */
-  const [laporanTutup, setLaporanTutup] = useState<Shift | null>(null);
   /**
    * Selama laporan tutup kas tampil, shift sudah selesai: header mengganti tombol "Menu"
    * dengan "Keluar" (lihat Layout) supaya kasir tidak membuka menu lagi setelah menghitung uang.
@@ -72,29 +85,18 @@ export default function Kasir() {
   const kotakKeranjang = useRef<HTMLDivElement>(null);
 
   // Kas harus dibuka dulu: tanpa shift, uang fisik saat tutup kas tidak bisa dibandingkan.
-  const { shift, memuat: memuatKas, buka: bukaKas, tutup: tutupKas } = useShift();
+  const { shift, memuat: memuatKas, buka: bukaKas } = useShift();
   const [modalAwal, setModalAwal] = useState('');
   const [sedangKas, setSedangKas] = useState(false);
   const [errorKas, setErrorKas] = useState('');
-  const [dialogTutup, setDialogTutup] = useState(false);
-  const [uangFisik, setUangFisik] = useState('');
-  const [catatanKas, setCatatanKas] = useState('');
-
-  // Tombol Tutup Kas di drawer HP membuka dialog yang sama di layar ini.
-  useEffect(() => {
-    if (perintahKas !== 'tutup') return;
-    setErrorKas('');
-    setDialogTutup(true);
-    mintaKas(null);
-  }, [perintahKas, mintaKas]);
 
   /**
-   * Barang yang baru ditambahkan selalu jadi baris paling bawah. Tanpa ini, keranjang yang
-   * sudah panjang membuat kasir tidak melihat apa pun berubah saat mengetuk hasil pencarian.
+   * Barang yang baru ditambahkan muncul di baris PALING ATAS, jadi kasir langsung melihatnya
+   * tanpa menggulir keranjang yang sudah panjang.
    */
   useEffect(() => {
     const el = kotakKeranjang.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (el) el.scrollTop = 0;
   }, [keranjang.length]);
 
   /**
@@ -217,7 +219,7 @@ export default function Kasir() {
       );
       if (idx >= 0) next[idx] = { ...next[idx], qty: next[idx].qty + s.qty };
       else
-        next.push({
+        next.unshift({
           product_id: p.id,
           name: p.name,
           unit_id: u.unit_id,
@@ -333,6 +335,16 @@ export default function Kasir() {
 
     setSedangSimpan(true);
     try {
+      // Bila draf berasal dari struk lama (tombol Kasir di halaman struk), transaksi lama
+      // diganti transaksi gabungan yang baru agar tidak tercatat dua kali.
+      if (drafAsal?.saleId) {
+        await hapusSaleLokal(drafAsal.saleId, true);
+      }
+      if (drafAsal?.uuid) {
+        await db.receipts.delete(drafAsal.uuid);
+      }
+      // Keranjang lama tetap tersedia di halaman struk: barang, dibayar, dan nama
+      // tuan/nyonya yang diisi di sana dikembalikan lewat draf saat tombol "Kasir" ditekan.
       const { uuid } = await simpanPenjualan({
         items: keranjang,
         metode_bayar: 'tunai',
@@ -340,11 +352,10 @@ export default function Kasir() {
         kasir: user?.name ?? user?.username ?? '-',
         nama_pelanggan: namaPelanggan,
       });
+      setDrafAsal(null);
       setKeranjang([]);
       setDibayar('');
-      setNamaPelanggan('');
       setTanpaBayar(false);
-      setPesan('');
       const q = new URLSearchParams();
       if (cetak) q.set('cetak', '1');
       if (tanpaBayar) q.set('tanpaBayar', '1');
@@ -378,29 +389,6 @@ export default function Kasir() {
     }
   }
 
-  async function simpanTutupKas() {
-    const fisik = parseUang(uangFisik);
-    if (!Number.isInteger(fisik) || fisik < 0) {
-      setErrorKas('Uang fisik harus angka, boleh 0.');
-      return;
-    }
-    setSedangKas(true);
-    setErrorKas('');
-    try {
-      const hasil = await tutupKas(fisik, catatanKas);
-      setDialogTutup(false);
-      setUangFisik('');
-      setCatatanKas('');
-      // Laporan tutup kas tampil di layar ini SEKALI, di tempat kartu "Buka Kas": inilah
-      // saat uang 80.000 jadi 100.000 dicocokkan (modal, seharusnya, fisik, selisih).
-      // Riwayat kas seluruh kasir khusus superadmin, jadi kasir tidak diarahkan ke sana.
-      setLaporanTutup(hasil);
-    } catch (e) {
-      setErrorKas(e instanceof Error ? e.message : 'Gagal menutup kas');
-    } finally {
-      setSedangKas(false);
-    }
-  }
 
   /** Baris yang sedang dibuka pop up-nya; null kalau tidak ada (atau barisnya sudah hilang). */
   const idxEdit = editBaris !== null && keranjang[editBaris] ? editBaris : null;
@@ -468,26 +456,7 @@ export default function Kasir() {
             </Button>
           </div>
         </Card>
-      ) : (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-2 shadow-kartu">
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="h-2 w-2 shrink-0 rounded-full bg-teal-600" />
-            <div className="min-w-0">
-              <p className="text-sm font-semibold leading-5 tracking-tight text-slate-900">Kasir</p>
-              <p className="truncate text-[11px] leading-4 text-slate-600">
-                Kas dibuka {new Date(shift.dibuka_pada).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })} ·
-                modal <b className="text-slate-800">{rupiah(shift.modal_awal)}</b>
-                {shift.kas_seharusnya !== undefined && (
-                  <> · laci <b className="text-slate-800">{rupiah(shift.kas_seharusnya)}</b></>
-                )}
-              </p>
-            </div>
-          </div>
-          <Button variant="secondary" ukuran="sm" onClick={() => setDialogTutup(true)}>
-            Tutup Kas
-          </Button>
-        </div>
-      )}
+      ) : null}
 
       {shift && (
       <>
@@ -575,15 +544,6 @@ export default function Kasir() {
                 )}
               </div>
 
-              <Input
-                value={namaPelanggan}
-                onChange={(e) => setNamaPelanggan(e.target.value.replace(BUKAN_HURUF, ''))}
-                aria-label="Nama tuan/nyonya (opsional)"
-                placeholder="Tuan/Nyonya"
-                maxLength={100}
-                className="sm:w-36 sm:shrink-0 lg:w-36 xl:w-44"
-              />
-
               {/* Jalan kedua mengisi keranjang: nota belanja pelanggan dipindai sekali, bukan
                   dicari satu per satu. Di layar sempit ia turun satu baris bersama nama
                   pelanggan, supaya kotak cari tetap selebar kolom (di 768px kolom kirinya
@@ -653,21 +613,21 @@ export default function Kasir() {
                 </thead>
                 <tbody>
                   {keranjang.map((it, idx) => (
-                    <tr key={`${it.product_id}-${it.unit_id}`} className="h-12">
+                    <tr key={`${it.product_id}-${it.unit_id}`} className="h-8">
                       <td className="max-w-0 w-full border-b border-slate-100 py-0 pl-1 pr-2">
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-1.5">
                           {/* Nomor baris: memudahkan kasir menyebut barang ke-N saat antre panjang. */}
-                          <span className="w-5 shrink-0 text-right text-[11px] tabular-nums text-slate-400">{idx + 1}</span>
+                          <span className="w-4 shrink-0 text-right text-[10px] tabular-nums text-slate-400">{idx + 1}</span>
                           <button
                             type="button"
                             onClick={() => setEditBaris(idx)}
                             title={it.alasan_ubah_harga ? `Alasan ubah harga: ${it.alasan_ubah_harga}` : undefined}
-                            className="flex h-12 min-w-0 flex-1 items-center gap-1.5 text-left"
+                            className="flex h-7 min-h-0 min-w-0 flex-1 items-center gap-1 text-left"
                           >
-                            <span className="min-w-0 truncate font-medium text-slate-800">{it.name}</span>
-                            <span className="shrink-0 text-[11px] text-slate-500">{it.unit_name}</span>
+                            <span className="min-w-0 truncate text-[11px] font-medium text-slate-800">{it.name}</span>
+                            <span className="shrink-0 text-[9px] text-slate-500">{it.unit_name}</span>
                             {it.harga !== it.harga_asli && (
-                              <span className="shrink-0 rounded-full border border-accent-300 bg-accent-50 px-1.5 py-0.5 text-[10px] font-medium text-slate-900">
+                              <span className="shrink-0 rounded-full border border-accent-300 bg-accent-50 px-1 py-0.5 text-[9px] font-medium text-slate-900">
                                 harga diubah
                               </span>
                             )}
@@ -675,13 +635,13 @@ export default function Kasir() {
                         </div>
                         {/* Di HP kolom Subtotal tidak muat, jadi subtotalnya turun ke baris kedua
                             di bawah nama barang alih-alih memotong lebar nama. */}
-                        <span className="block pl-7 text-[11px] font-semibold tabular-nums text-slate-600 sm:hidden">
+                        <span className="block pl-5 text-[9px] leading-3 font-semibold tabular-nums text-slate-600 sm:hidden">
                           {rupiah(it.harga * it.qty)}
                         </span>
                       </td>
                       {/* Qty tetap input angka native. Kotak dan kolomnya dipisah jelas dari
                           tombol Hapus supaya tidak mudah salah ketuk. */}
-                      <td className="border-b border-slate-100 px-2 py-1.5">
+                      <td className="border-b border-slate-100 px-1.5 py-1">
                         <input
                           type="number"
                           inputMode="numeric"
@@ -706,7 +666,7 @@ export default function Kasir() {
                               e.currentTarget.blur();
                             }
                           }}
-                          className="mx-auto block h-11 w-12 rounded-md border border-slate-300 bg-white text-center text-sm font-semibold tabular-nums text-slate-800 outline-none transition focus:border-teal-700 focus:ring-2 focus:ring-teal-700/15"
+                          className="mx-auto block h-7 w-10 rounded-md border border-slate-300 bg-white text-center text-[11px] font-semibold tabular-nums text-slate-800 outline-none transition focus:border-teal-700 focus:ring-2 focus:ring-teal-700/15"
                         />
                       </td>
                       <td className="hidden whitespace-nowrap border-b border-slate-100 px-2 py-0 text-right tabular-nums text-slate-600 lg:table-cell">
@@ -715,12 +675,12 @@ export default function Kasir() {
                       <td className="hidden whitespace-nowrap border-b border-slate-100 px-2 py-0 text-right font-semibold tabular-nums text-slate-800 sm:table-cell">
                         {rupiah(it.harga * it.qty)}
                       </td>
-                      <td className="border-b border-l border-l-slate-200 border-b-slate-100 bg-slate-50/60 px-1 py-1.5 text-center">
+                      <td className="border-b border-l border-l-slate-200 border-b-slate-100 bg-slate-50/60 px-1 py-1 text-center">
                         <button
                           type="button"
                           aria-label={`Hapus ${it.name}`}
                           onClick={() => hapusBaris(idx)}
-                          className="mx-auto flex h-11 w-11 items-center justify-center rounded-md border border-red-200 bg-white text-base text-red-700 transition-colors hover:border-red-300 hover:bg-red-50 active:bg-red-100"
+                          className="mx-auto flex h-7 min-h-0 w-7 items-center justify-center rounded-md border border-red-200 bg-white text-[10px] text-red-700 transition-colors hover:border-red-300 hover:bg-red-50 active:bg-red-100"
                         >
                           ✕
                         </button>
@@ -867,53 +827,6 @@ export default function Kasir() {
         }}
       />
 
-      {dialogTutup && (
-        <Modal open title="Tutup Kas" onClose={() => setDialogTutup(false)} width="max-w-md">
-          <div className="space-y-3">
-            <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm">
-              <p className="flex justify-between">
-                <span className="text-slate-600">Modal awal</span>
-                <span className="tabular-nums">{rupiah(shift?.modal_awal ?? 0)}</span>
-              </p>
-              <p className="mt-1 flex justify-between">
-                <span className="text-slate-600">Uang masuk (tunai)</span>
-                <span className="tabular-nums text-teal-800">+ {rupiah(shift?.kas_masuk ?? 0)}</span>
-              </p>
-              <p className="mt-1 flex justify-between border-t border-slate-200 pt-1 font-semibold">
-                <span>Seharusnya di laci</span>
-                <span className="tabular-nums">{rupiah(shift?.kas_seharusnya ?? 0)}</span>
-              </p>
-            </div>
-            <div>
-              <Label>Uang fisik dihitung</Label>
-              <InputUang
-                nilai={uangFisik}
-                onNilai={setUangFisik}
-                placeholder="0"
-                className="text-right text-lg font-semibold"
-              />
-              {uangFisik !== '' && (
-                <p className={`mt-1 text-xs font-semibold ${parseUang(uangFisik) - (shift?.kas_seharusnya ?? 0) < 0 ? 'text-red-700' : 'text-teal-800'}`}>
-                  Selisih {rupiah(parseUang(uangFisik) - (shift?.kas_seharusnya ?? 0))}
-                </p>
-              )}
-            </div>
-            <div>
-              <Label>Catatan (opsional)</Label>
-              <Input value={catatanKas} onChange={(e) => setCatatanKas(e.target.value)} placeholder="mis. uang kembalian kurang" />
-            </div>
-            {errorKas && <Alert>{errorKas}</Alert>}
-            <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
-              <Button variant="secondary" ukuran="lg" onClick={() => setDialogTutup(false)}>
-                Batal
-              </Button>
-              <Button ukuran="lg" disabled={sedangKas} onClick={() => void simpanTutupKas()}>
-                {sedangKas ? 'Menutup…' : 'Tutup Kas'}
-              </Button>
-            </div>
-          </div>
-        </Modal>
-      )}
 
       {idxEdit !== null && (
         <DialogBaris

@@ -1,6 +1,6 @@
 import type { DbReceipt } from '../db';
 import type { SettingsMap } from '../types';
-import { formatTanggalJam, labelMetode, qtySatuanStruk, rupiah } from './format';
+import { formatTanggalJam, labelMetode, qtySatuanStruk, rupiah, singkatNamaStruk } from './format';
 
 /**
  * Gambar struk untuk dibagikan ke WhatsApp/aplikasi lain.
@@ -204,12 +204,20 @@ function susunOps(
   ops.push(...barisKiriKanan(ctx, 'Tanggal', formatTanggalJam(data.created_at), UKURAN, UKURAN));
   ops.push(...barisKiriKanan(ctx, 'Kasir', data.kasir_name, UKURAN, UKURAN));
   if (data.nama_pelanggan) {
-    ops.push(...barisKiriKanan(ctx, 'Tuan/Nyonya', data.nama_pelanggan, UKURAN, UKURAN));
+    ops.push(...barisKiriKanan(ctx, 'Tuan/Nyonya/Toko', data.nama_pelanggan, UKURAN, UKURAN));
   }
   ops.push({ t: 'putus' });
 
   data.items.forEach((it) => {
-    ops.push(...barisBarang(ctx, it.name, qtySatuanStruk(it.qty, it.unit_name, it.unit_inisial), rupiah(it.subtotal), UKURAN));
+    ops.push(
+      ...barisBarang(
+        ctx,
+        singkatNamaStruk(it.name),
+        qtySatuanStruk(it.qty, it.unit_name, it.unit_inisial),
+        rupiah(it.subtotal),
+        UKURAN,
+      ),
+    );
   });
 
   ops.push({ t: 'putus' });
@@ -318,10 +326,10 @@ function buatTeksStruk(
   baris.push(`No       : ${data.no_struk}`);
   baris.push(`Tanggal  : ${formatTanggalJam(data.created_at)}`);
   baris.push(`Kasir    : ${data.kasir_name}`);
-  if (data.nama_pelanggan) baris.push(`Tuan/Nyonya : ${data.nama_pelanggan}`);
+  if (data.nama_pelanggan) baris.push(`Tuan/Nyonya/Toko : ${data.nama_pelanggan}`);
   baris.push(garis);
   for (const it of data.items) {
-    baris.push(`${it.name}  ${qtySatuanStruk(it.qty, it.unit_name, it.unit_inisial)}  ${rupiah(it.subtotal)}`);
+    baris.push(`${singkatNamaStruk(it.name)}  ${qtySatuanStruk(it.qty, it.unit_name, it.unit_inisial)}  ${rupiah(it.subtotal)}`);
   }
   baris.push(garis);
   baris.push(`Jumlah   : ${jumlahBarang} barang · ${jumlahQty} qty`);

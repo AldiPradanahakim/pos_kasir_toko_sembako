@@ -1,32 +1,116 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { Alert, Button, Card } from '../components/ui';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Alert, Button, Card, Input } from '../components/ui';
 import { bacaSettings, db } from '../db';
 import { bagikanGambar, bagikanTeks, simpanBerkas } from '../lib/berkas';
-import { formatTanggalJam, labelMetode, qtySatuanStruk, rupiah } from '../lib/format';
+import { formatTanggalJam, labelMetode, qtySatuanStruk, rupiah, singkatNamaStruk } from '../lib/format';
 import { cetakHalaman } from '../lib/print';
 import { bacaKonfigurasiPrinter, cetakStruk, thermalDidukung } from '../lib/printer';
 import { buatGambarStruk } from '../lib/strukGambar';
+import { useUi } from '../store';
 
 export default function Struk() {
   const { uuid = '' } = useParams();
   const [params] = useSearchParams();
+  const navigate = useNavigate();
+  const aturDraft = useUi((s) => s.aturDraftKasir);
   const data = useLiveQuery(() => db.receipts.get(uuid), [uuid]);
   const setting = useLiveQuery(() => bacaSettings(), []);
   const [berbagi, setBerbagi] = useState(false);
   const [galatBagikan, setGalatBagikan] = useState('');
   const [sedangCetak, setSedangCetak] = useState(false);
   const [galatCetak, setGalatCetak] = useState('');
+  const [namaPelanggan, setNamaPelanggan] = useState('');
+  const [galatNama, setGalatNama] = useState('');
+  const [menyimpanNama, setMenyimpanNama] = useState(false);
+
+  useEffect(() => {
+    setNamaPelanggan(data?.nama_pelanggan ?? '');
+  }, [data?.uuid, data?.nama_pelanggan]);
+
+  /** Nama tuan/nyonya/toko diisi di halaman struk, lalu disimpan ke transaksi & pelanggan. */
+  async function simpanNamaPelanggan(): Promise<boolean> {
+    if (!data) return false;
+    const nama = namaPelanggan.trim();
+    if ((data.nama_pelanggan ?? '') === nama) return true;
+    setGalatNama('');
+    setMenyimpanNama(true);
+    try {
+      await db.transaction('rw', [db.receipts, db.sales, db.customers], async () => {
+        await db.receipts.update(uuid, { nama_pelanggan: nama || null });
+        if (data.sale_id !== null) {
+          await db.sales.update(data.sale_id, { nama_pelanggan: nama || null, customer_nama: nama || null });
+        }
+        if (nama) {
+          const kecil = nama.toLowerCase();
+          const ada = (await db.customers.toArray()).find((c) => c.nama.trim().toLowerCase() === kecil);
+          if (!ada) {
+            await db.customers.add({
+              nama,
+              telepon: null,
+              catatan: null,
+              is_active: true,
+              created_at: new Date().toISOString(),
+            });
+          }
+        }
+      });
+      return true;
+    } catch (e) {
+      setGalatNama(e instanceof Error ? e.message : 'Gagal menyimpan nama pelanggan.');
+      return false;
+    } finally {
+      setMenyimpanNama(false);
+    }
+  }
+
+  /** Kembali ke kasir dengan membawa keranjang lama sebagai draf (tidak dikosongkan). */
+  async function kembaliKeKasir() {
+    if (data) {
+      const items = await Promise.all(
+        data.items.map(async (it) => {
+          const product = await db.products.get(it.product_id);
+          const unit = product?.units.find((u) => u.unit_name === it.unit_name);
+          return {
+            product_id: it.product_id,
+            name: it.name,
+            unit_id: unit?.unit_id ?? -1,
+            unit_name: it.unit_name,
+            isi: unit?.isi ?? 1,
+            qty: it.qty,
+            harga: it.harga,
+            harga_asli: it.harga,
+            alasan_ubah_harga: it.alasan_ubah_harga ?? '',
+          };
+        }),
+      );
+      aturDraft({
+        items,
+        dibayar: String(data.dibayar),
+        nama_pelanggan: namaPelanggan,
+        dariSaleId: data.sale_id,
+        dariUuid: data.uuid,
+      });
+    }
+    navigate('/kasir');
+  }
 
   const pakaiThermal = thermalDidukung() && bacaKonfigurasiPrinter() !== null;
+
+  async function cetakKertas() {
+    await simpanNamaPelanggan();
+    await cetakHalaman();
+  }
 
   async function cetakThermal() {
     if (!data || sedangCetak) return;
     setGalatCetak('');
     setSedangCetak(true);
     try {
-      const hasil = await cetakStruk(data, setting, { tanpaBayar });
+      await simpanNamaPelanggan();
+      const terbaru = (await db.receipts.get(uuid)) ?? data;
+      const hasil = await cetakStruk(terbaru, setting, { tanpaBayar });
       if (!hasil.ok) setGalatCetak(hasil.error || 'Gagal mencetak.');
     } finally {
       setSedangCetak(false);
@@ -47,7 +131,9 @@ export default function Struk() {
     setGalatBagikan('');
     setBerbagi(true);
     try {
-      const { base64Png, nama, teks } = await buatGambarStruk(data, setting, { tanpaBayar });
+      await simpanNamaPelanggan();
+      const terbaru = (await db.receipts.get(uuid)) ?? data;
+      const { base64Png, nama, teks } = await buatGambarStruk(terbaru, setting, { tanpaBayar });
       if (await bagikanGambar(base64Png, nama, 'Bagikan struk')) return;
       if (await bagikanTeks(teks, 'Bagikan struk')) return;
       if (await simpanBerkas(base64Png, nama, 'image/png')) return;
@@ -75,17 +161,15 @@ export default function Struk() {
       <div className="no-print space-y-2">
         <h1 className="text-lg font-semibold">Struk</h1>
         <div className="grid grid-cols-2 gap-2">
-          <Link to="/kasir" className="contents">
-            <Button variant="secondary" ukuran="lg">
-              Kasir
-            </Button>
-          </Link>
+          <Button variant="secondary" ukuran="lg" onClick={() => void kembaliKeKasir()}>
+            Kasir
+          </Button>
           {pakaiThermal ? (
             <Button ukuran="lg" disabled={sedangCetak} onClick={() => void cetakThermal()}>
               {sedangCetak ? 'Mencetak…' : 'Cetak'}
             </Button>
           ) : (
-            <Button ukuran="lg" onClick={() => void cetakHalaman()}>
+            <Button ukuran="lg" onClick={() => void cetakKertas()}>
               Cetak / PDF
             </Button>
           )}
@@ -98,11 +182,33 @@ export default function Struk() {
       </div>
 
       <Card className="no-print">
-        <div className="flex items-center justify-between gap-2 text-sm">
-          <span className="text-slate-600">
-            {jumlahBarang} barang · {jumlahQty} qty
-          </span>
-          <span className="text-xs text-slate-500">Kertas 58mm, margin "None"</span>
+        <div className="space-y-2">
+          <div>
+            <label htmlFor="nama-pelanggan" className="mb-1 block text-xs font-semibold text-slate-600">
+              Tuan / Nyonya / Toko
+            </label>
+            <div className="flex gap-2">
+              <Input
+                id="nama-pelanggan"
+                value={namaPelanggan}
+                onChange={(e) => setNamaPelanggan(e.target.value.replace(/[^\p{L}\s.'-]/gu, ''))}
+                onBlur={() => void simpanNamaPelanggan()}
+                placeholder="Tuan/Nyonya/Toko"
+                maxLength={100}
+                className="min-w-0 flex-1 text-sm"
+              />
+              <Button variant="secondary" disabled={menyimpanNama} onClick={() => void simpanNamaPelanggan()}>
+                {menyimpanNama ? 'Menyimpan…' : 'Simpan'}
+              </Button>
+            </div>
+            {galatNama && <Alert>{galatNama}</Alert>}
+          </div>
+          <div className="flex items-center justify-between gap-2 text-sm">
+            <span className="text-slate-600">
+              {jumlahBarang} barang · {jumlahQty} qty
+            </span>
+            <span className="text-xs text-slate-500">Kertas 58mm, margin "None"</span>
+          </div>
         </div>
       </Card>
 
@@ -127,17 +233,17 @@ export default function Struk() {
             <span>Kasir</span>
             <span>{data.kasir_name}</span>
           </div>
-          {data.nama_pelanggan && (
+          {(namaPelanggan || data.nama_pelanggan) && (
             <div className="flex justify-between">
-              <span>Tuan/Nyonya</span>
-              <span>{data.nama_pelanggan}</span>
+              <span>Tuan/Nyonya/Toko</span>
+              <span>{namaPelanggan || data.nama_pelanggan}</span>
             </div>
           )}
           <div className="garis" />
 
           {data.items.map((it, i) => (
             <div key={`${it.product_id}-${i}`} className="flex items-baseline justify-between gap-2">
-              <span className="min-w-0 flex-1 break-words">{it.name}</span>
+              <span className="min-w-0 flex-1 break-words">{singkatNamaStruk(it.name)}</span>
               <span className="shrink-0 text-right tabular-nums">{qtySatuanStruk(it.qty, it.unit_name, it.unit_inisial)}</span>
               <span className="shrink-0 text-right tabular-nums">{rupiah(it.subtotal)}</span>
             </div>

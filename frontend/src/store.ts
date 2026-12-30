@@ -3,6 +3,8 @@ import { TOKEN_KEY, USER_KEY, INGAT_KEY, TERBUKA_KEY } from './api';
 import { loginLokal, userAktifDariId } from './lib/authLocal';
 import { tokenAcak } from './lib/security';
 import type { AuthUser } from './types';
+import type { KeranjangItem } from './sync';
+import type { Shift } from './types';
 
 function bacaDariPenyimpanan(kunci: string): string | null {
   try {
@@ -99,19 +101,33 @@ export const useAuth = create<AuthState>((set) => ({
   },
 }));
 
+/** Keranjang kasir yang belum selesai; dipulihkan saat kembali dari halaman struk. */
+export interface DraftKasir {
+  items: KeranjangItem[];
+  dibayar: string;
+  nama_pelanggan: string;
+  /** Struk lama yang dikembalikan ke kasir; transaksi ini diganti saat disimpan ulang. */
+  dariSaleId?: number | null;
+  dariUuid?: string | null;
+}
+
 interface UiState {
   menuTersembunyi: boolean;
   setMenuTersembunyi: (v: boolean) => void;
-  /** Perintah dari drawer HP untuk membuka dialog kas di layar Kasir. */
-  perintahKas: 'keluar' | 'tutup' | null;
-  mintaKas: (aksi: 'keluar' | 'tutup' | null) => void;
+  draftKasir: DraftKasir | null;
+  aturDraftKasir: (draft: DraftKasir | null) => void;
+  /** Laporan tutup kas terakhir; ditampilkan sekali di layar Kasir setelah kas ditutup. */
+  laporanTutup: Shift | null;
+  setLaporanTutup: (s: Shift | null) => void;
 }
 
 export const useUi = create<UiState>((set) => ({
   menuTersembunyi: false,
   setMenuTersembunyi: (v) => set({ menuTersembunyi: v }),
-  perintahKas: null,
-  mintaKas: (aksi) => set({ perintahKas: aksi }),
+  draftKasir: null,
+  aturDraftKasir: (draft) => set({ draftKasir: draft }),
+  laporanTutup: null,
+  setLaporanTutup: (laporanTutup) => set({ laporanTutup }),
 }));
 
 interface SyncState {

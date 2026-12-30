@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Alert, Button, Input, InputUang, Label, Modal } from './ui';
 import { halamanAwal } from '../lib/beranda';
-import { rupiah } from '../lib/format';
+import { parseUang, rupiah } from '../lib/format';
 import { useKasTerbuka, useShift } from '../lib/shift';
 import { useAuth, useUi } from '../store';
-import { Button } from './ui';
 
 declare global {
   interface Window {
@@ -76,19 +76,44 @@ export default function Layout() {
   const user = useAuth((s) => s.user);
   const keluar = useAuth((s) => s.keluar);
   const menuTersembunyi = useUi((s) => s.menuTersembunyi);
-  const mintaKas = useUi((s) => s.mintaKas);
-  // Dibaca dari localStorage shift, bukan state halaman kasir: kuncinya harus berlaku di
-  // SEMUA halaman, bukan hanya saat layar kasir sedang terbuka.
+  const setLaporanTutup = useUi((s) => s.setLaporanTutup);
   const kasTerbuka = useKasTerbuka();
+  const { shift, tutup: tutupKas } = useShift();
   const navigate = useNavigate();
   const lokasi = useLocation();
   const [drawer, setDrawer] = useState(false);
+  const [dialogTutup, setDialogTutup] = useState(false);
+  const [uangFisik, setUangFisik] = useState('');
+  const [catatanKas, setCatatanKas] = useState('');
+  const [errorKas, setErrorKas] = useState('');
+  const [sedangKas, setSedangKas] = useState(false);
 
   const superadmin = user?.role === 'superadmin';
   /** Di kasir, halaman harus muat satu layar penuh (tanpa scroll halaman) sejak tablet. */
   const kasirPenuh = lokasi.pathname === '/kasir';
   /** Halaman utama sesuai peran: tombol kembali selalu menuju ke sini. */
   const home = halamanAwal(user);
+
+  async function simpanTutupKas() {
+    const fisik = parseUang(uangFisik);
+    if (!Number.isInteger(fisik) || fisik < 0) {
+      setErrorKas('Uang fisik harus angka, boleh 0.');
+      return;
+    }
+    setSedangKas(true);
+    setErrorKas('');
+    try {
+      const hasil = await tutupKas(fisik, catatanKas);
+      setLaporanTutup(hasil);
+      setDialogTutup(false);
+      setUangFisik('');
+      setCatatanKas('');
+    } catch (e) {
+      setErrorKas(e instanceof Error ? e.message : 'Gagal menutup kas');
+    } finally {
+      setSedangKas(false);
+    }
+  }
 
   // Pindah halaman = tutup drawer supaya kontennya langsung terlihat.
   useEffect(() => setDrawer(false), [lokasi.pathname]);
@@ -210,6 +235,12 @@ export default function Layout() {
     </div>
   );
 
+  const kasDiMenu = kasTerbuka && shift ? (
+    <div className="shrink-0 border-b border-slate-200 px-3 py-2">
+      <KasDiDrawer onTutup={() => { setDialogTutup(true); setDrawer(false); }} />
+    </div>
+  ) : null;
+
   return (
     <div className="layar-aplikasi flex overflow-hidden">
       {/* Sidebar: menempel (fixed) di layar desktop, dengan scroll sendiri di bagian menu
@@ -223,6 +254,7 @@ export default function Layout() {
               <p className="truncate text-[11px] leading-4 text-slate-600">POS Grosir Sembako</p>
             </div>
           </div>
+          {kasDiMenu}
           {isiMenu}
           <div className="shrink-0">{identitas}</div>
         </aside>
@@ -255,16 +287,7 @@ export default function Layout() {
                 ✕
               </button>
             </div>
-            {kasirPenuh && kasTerbuka && (
-              <div className="shrink-0 border-b border-slate-200 px-3 py-2 md:hidden">
-                <KasDiDrawer
-                  onAksi={(aksi) => {
-                    mintaKas(aksi);
-                    setDrawer(false);
-                  }}
-                />
-              </div>
-            )}
+            {kasDiMenu}
             {isiMenu}
             <div className="shrink-0">{identitas}</div>
           </div>
@@ -366,11 +389,67 @@ export default function Layout() {
           <Outlet />
         </main>
       </div>
+
+      {dialogTutup && (
+        <Modal open title="Tutup Kas" onClose={() => setDialogTutup(false)} width="max-w-md">
+          <div className="space-y-3">
+            <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm">
+              <p className="flex justify-between">
+                <span className="text-slate-600">Modal awal</span>
+                <span className="tabular-nums">{rupiah(shift?.modal_awal ?? 0)}</span>
+              </p>
+              <p className="mt-1 flex justify-between">
+                <span className="text-slate-600">Uang masuk (tunai)</span>
+                <span className="tabular-nums text-teal-800">+ {rupiah(shift?.kas_masuk ?? 0)}</span>
+              </p>
+              <p className="mt-1 flex justify-between border-t border-slate-200 pt-1 font-semibold">
+                <span>Seharusnya di laci</span>
+                <span className="tabular-nums">{rupiah(shift?.kas_seharusnya ?? 0)}</span>
+              </p>
+            </div>
+            <div>
+              <Label>Uang fisik dihitung</Label>
+              <InputUang
+                nilai={uangFisik}
+                onNilai={setUangFisik}
+                placeholder="0"
+                className="text-right text-lg font-semibold"
+              />
+              {uangFisik !== '' && (
+                <p
+                  className={`mt-1 text-xs font-semibold ${
+                    parseUang(uangFisik) - (shift?.kas_seharusnya ?? 0) < 0 ? 'text-red-700' : 'text-teal-800'
+                  }`}
+                >
+                  Selisih {rupiah(parseUang(uangFisik) - (shift?.kas_seharusnya ?? 0))}
+                </p>
+              )}
+            </div>
+            <div>
+              <Label>Catatan (opsional)</Label>
+              <Input
+                value={catatanKas}
+                onChange={(e) => setCatatanKas(e.target.value)}
+                placeholder="mis. uang kembalian kurang"
+              />
+            </div>
+            {errorKas && <Alert>{errorKas}</Alert>}
+            <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+              <Button variant="secondary" ukuran="lg" onClick={() => setDialogTutup(false)}>
+                Batal
+              </Button>
+              <Button ukuran="lg" disabled={sedangKas} onClick={() => void simpanTutupKas()}>
+                {sedangKas ? 'Menutup…' : 'Tutup Kas'}
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }
 
-function KasDiDrawer({ onAksi }: { onAksi: (aksi: 'keluar' | 'tutup') => void }) {
+function KasDiDrawer({ onTutup }: { onTutup: () => void }) {
   const { shift } = useShift();
   if (!shift) return null;
   return (
@@ -386,7 +465,7 @@ function KasDiDrawer({ onAksi }: { onAksi: (aksi: 'keluar' | 'tutup') => void })
         variant="secondary"
         ukuran="sm"
         className="shrink-0 px-2.5 text-xs"
-        onClick={() => onAksi('tutup')}
+        onClick={onTutup}
       >
         Tutup Kas
       </Button>

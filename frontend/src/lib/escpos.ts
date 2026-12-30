@@ -1,6 +1,6 @@
 import type { DbReceipt } from '../db';
 import type { SettingsMap } from '../types';
-import { formatTanggalJam, labelMetode, qtySatuanStruk, rupiah } from './format';
+import { formatTanggalJam, labelMetode, qtySatuanStruk, rupiah, singkatNamaStruk } from './format';
 
 /**
  * Render struk 58mm menjadi byte ESC/POS untuk printer thermal (mis. RPP02N).
@@ -113,8 +113,8 @@ function barisKiriKanan(kiri: string, kanan: string): Uint8Array {
 function barisItem(nama: string, qtySatuan: string, subtotal: string): Uint8Array {
   const lebarSubtotal = [...subtotal].length;
   const lebarQty = [...qtySatuan].length;
-  const lebarNama = Math.max(1, LEBAR - lebarQty - 1 - lebarSubtotal - 1);
-  const barisNama = bungkus(nama, lebarNama);
+  // Nama panjang disingkat agar struk tetap satu baris (mis. "Sedaap AB" / "Dilan Matcha").
+  const barisNama = bungkus(singkatNamaStruk(nama), LEBAR);
   const hasil: number[] = [];
   barisNama.forEach((b, i) => {
     if (i === barisNama.length - 1) {
@@ -186,7 +186,7 @@ export function strukEscPos(
   bagian.push(barisKiriKanan('No', data.no_struk));
   bagian.push(barisKiriKanan('Tanggal', formatTanggalJam(data.created_at)));
   bagian.push(barisKiriKanan('Kasir', data.kasir_name));
-  if (data.nama_pelanggan) bagian.push(barisKiriKanan('Tuan/Nyonya', data.nama_pelanggan));
+  if (data.nama_pelanggan) bagian.push(barisKiriKanan('Tuan/Nyonya/Toko', data.nama_pelanggan));
   bagian.push(garis());
 
   data.items.forEach((it) => {
