@@ -86,32 +86,6 @@ export const singkatSatuan = (unitName: string, inisial?: string | null): string
 export const qtySatuanStruk = (qty: number, unitName: string, inisial?: string | null): string =>
   `${qtyStruk(qty)} ${singkatSatuan(unitName, inisial)}`;
 
-/**
- * Singkat nama barang HANYA untuk struk (layar kasir tetap nama lengkap).
- * Nama yang muat dibiarkan utuh. Bila melewati batas:
- *  - "Sedaap Ayam Bawang" -> "Sedaap AB" (nama depan + inisial kata berikutnya)
- *  - "Dilan Matcha Cream" -> "Dilan Matcha" (dua kata pertama bila kata kedua masih panjang)
- *  - nama satu kata dipotong pas lebar.
- */
-export const singkatNamaStruk = (nama: string, lebar = 16): string => {
-  const bersih = nama.replace(/\s+/g, ' ').trim();
-  if (bersih.length <= lebar) return bersih;
-  const kata = bersih.split(' ');
-  if (kata.length === 1) return kata[0].slice(0, Math.max(1, lebar));
-  const langsung = kata.slice(0, 2).join(' ');
-  // Tiga kata atau lebih dengan kata kedua pendek (mis. "Sedaap Ayam Bawang"):
-  // nama depan + inisial kata sisanya -> "Sedaap AB". Selain itu dua kata pertama
-  // (mis. "Dilan Matcha Cream" -> "Dilan Matcha").
-  if (kata.length >= 3 && kata[1].length <= 5) {
-    const inisial = `${kata[0]} ${kata.slice(1).map((k) => k[0]?.toUpperCase() ?? '').join('')}`;
-    if (inisial.length <= lebar) return inisial;
-  }
-  if (langsung.length <= lebar) return langsung;
-  const inisialSemua = `${kata[0]} ${kata.slice(1).map((k) => k[0]?.toUpperCase() ?? '').join('')}`;
-  if (inisialSemua.length <= lebar) return inisialSemua;
-  return `${kata[0]}`.slice(0, Math.max(1, lebar));
-};
-
 /** Ubah "1.500" / "1500" jadi integer rupiah; kosong = 0. */
 export const parseUang = (v: string): number => {
   const digits = v.replace(/[^\d]/g, '');

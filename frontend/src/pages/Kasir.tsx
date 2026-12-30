@@ -108,7 +108,7 @@ export default function Kasir() {
     const q = cari.trim().toLowerCase();
     if (!q) return [];
     return products
-      .filter((p) => p.name.toLowerCase().includes(q) || (p.category_name ?? '').toLowerCase().includes(q))
+      .filter((p) => p.name.toLowerCase().includes(q))
       .slice(0, MAKS_HASIL);
   }, [cari, products]);
 
@@ -475,7 +475,7 @@ export default function Kasir() {
                   type="search"
                   value={cari}
                   aria-label="Cari barang"
-                  placeholder="Cari barang (nama / kategori)…"
+                  placeholder="Cari nama barang…"
                   onChange={(e) => setCari(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {

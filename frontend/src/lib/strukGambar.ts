@@ -1,6 +1,6 @@
 import type { DbReceipt } from '../db';
 import type { SettingsMap } from '../types';
-import { formatTanggalJam, labelMetode, qtySatuanStruk, rupiah, singkatNamaStruk } from './format';
+import { formatTanggalJam, labelMetode, qtySatuanStruk, rupiah } from './format';
 
 /**
  * Gambar struk untuk dibagikan ke WhatsApp/aplikasi lain.
@@ -212,7 +212,7 @@ function susunOps(
     ops.push(
       ...barisBarang(
         ctx,
-        singkatNamaStruk(it.name),
+        it.name,
         qtySatuanStruk(it.qty, it.unit_name, it.unit_inisial),
         rupiah(it.subtotal),
         UKURAN,
@@ -329,7 +329,7 @@ function buatTeksStruk(
   if (data.nama_pelanggan) baris.push(`Tuan/Nyonya/Toko : ${data.nama_pelanggan}`);
   baris.push(garis);
   for (const it of data.items) {
-    baris.push(`${singkatNamaStruk(it.name)}  ${qtySatuanStruk(it.qty, it.unit_name, it.unit_inisial)}  ${rupiah(it.subtotal)}`);
+    baris.push(`${it.name}  ${qtySatuanStruk(it.qty, it.unit_name, it.unit_inisial)}  ${rupiah(it.subtotal)}`);
   }
   baris.push(garis);
   baris.push(`Jumlah   : ${jumlahBarang} barang · ${jumlahQty} qty`);

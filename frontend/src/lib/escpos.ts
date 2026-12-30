@@ -1,6 +1,6 @@
 import type { DbReceipt } from '../db';
 import type { SettingsMap } from '../types';
-import { formatTanggalJam, labelMetode, qtySatuanStruk, rupiah, singkatNamaStruk } from './format';
+import { formatTanggalJam, labelMetode, qtySatuanStruk, rupiah } from './format';
 
 /**
  * Render struk 58mm menjadi byte ESC/POS untuk printer thermal (mis. RPP02N).
@@ -113,8 +113,8 @@ function barisKiriKanan(kiri: string, kanan: string): Uint8Array {
 function barisItem(nama: string, qtySatuan: string, subtotal: string): Uint8Array {
   const lebarSubtotal = [...subtotal].length;
   const lebarQty = [...qtySatuan].length;
-  // Nama panjang disingkat agar struk tetap satu baris (mis. "Sedaap AB" / "Dilan Matcha").
-  const barisNama = bungkus(singkatNamaStruk(nama), LEBAR);
+  const lebarNama = Math.max(1, LEBAR - lebarQty - 1 - lebarSubtotal - 1);
+  const barisNama = bungkus(nama, lebarNama);
   const hasil: number[] = [];
   barisNama.forEach((b, i) => {
     if (i === barisNama.length - 1) {

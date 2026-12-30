@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Alert, Button, Card, Input } from '../components/ui';
 import { bacaSettings, db } from '../db';
 import { bagikanGambar, bagikanTeks, simpanBerkas } from '../lib/berkas';
-import { formatTanggalJam, labelMetode, qtySatuanStruk, rupiah, singkatNamaStruk } from '../lib/format';
+import { formatTanggalJam, labelMetode, qtySatuanStruk, rupiah } from '../lib/format';
 import { cetakHalaman } from '../lib/print';
 import { bacaKonfigurasiPrinter, cetakStruk, thermalDidukung } from '../lib/printer';
 import { buatGambarStruk } from '../lib/strukGambar';
@@ -243,7 +243,7 @@ export default function Struk() {
 
           {data.items.map((it, i) => (
             <div key={`${it.product_id}-${i}`} className="flex items-baseline justify-between gap-2">
-              <span className="min-w-0 flex-1 break-words">{singkatNamaStruk(it.name)}</span>
+              <span className="min-w-0 flex-1 break-words">{it.name}</span>
               <span className="shrink-0 text-right tabular-nums">{qtySatuanStruk(it.qty, it.unit_name, it.unit_inisial)}</span>
               <span className="shrink-0 text-right tabular-nums">{rupiah(it.subtotal)}</span>
             </div>
