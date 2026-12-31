@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { TOKEN_KEY, USER_KEY, INGAT_KEY, TERBUKA_KEY } from './api';
 import { loginLokal, userAktifDariId } from './lib/authLocal';
 import { tokenAcak } from './lib/security';
-import type { AuthUser } from './types';
+import type { AuthUser, Sapaan } from './types';
 import type { KeranjangItem } from './sync';
 import type { Shift } from './types';
 
@@ -107,6 +107,8 @@ export interface DraftKasir {
   items: KeranjangItem[];
   dibayar: string;
   nama_pelanggan: string;
+  /** Sapaan pelanggan yang dipilih di struk; null/kosong = tanpa sapaan. */
+  sapaan?: Sapaan | null;
   /** Struk dicetak hanya dengan TOTAL (pelanggan belum bayar). */
   tanpaBayar?: boolean;
   /** Struk lama yang dikembalikan ke kasir; transaksi ini diganti saat disimpan ulang. */

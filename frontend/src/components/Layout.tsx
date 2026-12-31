@@ -91,7 +91,7 @@ export default function Layout() {
   const superadmin = user?.role === 'superadmin';
   /** Di kasir, halaman harus muat satu layar penuh (tanpa scroll halaman) sejak tablet. */
   const kasirPenuh = lokasi.pathname === '/kasir';
-  /** Halaman utama sesuai peran: tombol kembali selalu menuju ke sini. */
+  /** Halaman utama aplikasi: layar Kasir (beranda), tujuan tombol kembali. */
   const home = halamanAwal(user);
 
   async function simpanTutupKas() {
@@ -119,15 +119,30 @@ export default function Layout() {
   useEffect(() => setDrawer(false), [lokasi.pathname]);
 
   /**
-   * Kembali satu langkah: tutup drawer bila terbuka; di halaman utama APK keluar aplikasi
-   * (di browser kembali ke riwayat sebelumnya tanpa logout); di halaman lain langsung ke
-   * halaman utama peran (bukan halaman sebelumnya), dengan `replace` agar riwayat tidak menumpuk.
+   * Kembali satu langkah: tutup drawer bila terbuka. Di halaman lain, kembali ke halaman
+   * sebelumnya dalam riwayat aplikasi; hanya bila tidak ada riwayat (mis. dibuka langsung
+   * dari bookmark/APK) jatuh ke halaman utama (Kasir). Di halaman utama, APK keluar aplikasi
+   * dan browser kembali ke riwayat sebelumnya tanpa logout.
+   *
+   * Penanda riwayat dibaca dari `history.state.idx` milik React Router (0 = halaman pertama
+   * sesi ini), bukan dari `history.length` yang ikut menghitung halaman sebelum aplikasi.
    */
-  function kembali() {
+  function kembaliSatuLangkah(): boolean {
     if (drawer) {
       setDrawer(false);
-      return;
+      return true;
     }
+    const state = window.history.state as { idx?: number } | null;
+    const idx = typeof state?.idx === 'number' ? state.idx : 0;
+    if (idx > 0) {
+      navigate(-1);
+      return true;
+    }
+    return false;
+  }
+
+  function kembali() {
+    if (kembaliSatuLangkah()) return;
     if (lokasi.pathname === home) {
       if (typeof window.AndroidShare?.keluarAplikasi === 'function') {
         window.AndroidShare.keluarAplikasi();
@@ -136,16 +151,14 @@ export default function Layout() {
       }
       return;
     }
+    // Dibuka langsung di halaman dalam (tanpa riwayat): kembali ke Kasir.
     navigate(home, { replace: true });
   }
 
   // Tombol kembali perangkat Android (dijembatani native ke `window.__tanganiKembaliAndroid`).
   useEffect(() => {
     window.__tanganiKembaliAndroid = () => {
-      if (drawer) {
-        setDrawer(false);
-        return true;
-      }
+      if (kembaliSatuLangkah()) return true;
       // Path dibaca saat tombol ditekan (bukan dari render terakhir): navigasi React bisa
       // belum selesai saat tombol kembali ditekan dua kali beruntun.
       const path = window.location.pathname;
@@ -327,8 +340,8 @@ export default function Layout() {
           <button
             type="button"
             onClick={kembali}
-            aria-label="Kembali ke halaman utama"
-            title="Kembali ke halaman utama"
+            aria-label="Kembali ke halaman sebelumnya"
+            title="Kembali ke halaman sebelumnya"
             className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg border border-white/25 bg-white/10 p-1.5 text-white transition-colors hover:bg-white/20"
           >
             <svg aria-hidden viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">

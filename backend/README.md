@@ -408,8 +408,9 @@ Ringkasan bentuk respons yang tidak jelas dari namanya:
   (kas keluar selain `pembelian` dan `pembatalan`). Pembatalan sengaja tidak dihitung: transaksi
   yang dibatalkan sudah dikeluarkan dari omzet, jadi mengurangi uangnya lagi akan menghitung dua
   kali.
-- Nama tuan/nyonya pada `sales.nama_pelanggan` bersifat opsional, dan hanya dipakai untuk laporan —
-  tidak ada modul pelanggan. Di struk barisnya berlabel "Tuan/Nyonya".
+- Nama pelanggan pada `sales.nama_pelanggan` dan pilihan sapaan pada `sales.sapaan`
+  (`tuan`/`nyonya`/`toko`, boleh kosong) bersifat opsional. Struk hanya mencetak sapaan yang
+  dipilih; tanpa pilihan, labelnya netral "Pelanggan".
 
 ### Dashboard & saran pembelian (superadmin)
 

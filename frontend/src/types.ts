@@ -89,6 +89,9 @@ export interface StockMovement {
 /** Toko hanya menerima tunai; QRIS dan transfer dihapus. */
 export type MetodeBayar = 'tunai';
 
+/** Sapaan pelanggan yang boleh dipilih di struk; kosong = tanpa sapaan. */
+export type Sapaan = 'tuan' | 'nyonya' | 'toko';
+
 export interface SaleItemPayload {
   product_id: number;
   unit_id: number;
@@ -135,6 +138,7 @@ export interface Sale {
   status: 'selesai' | 'dibatalkan';
   alasan_batal?: string | null;
   nama_pelanggan?: string | null;
+  sapaan?: Sapaan | null;
   customer_id?: number | null;
   customer_nama?: string | null;
   shift_id?: number | null;

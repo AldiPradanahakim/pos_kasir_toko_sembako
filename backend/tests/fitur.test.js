@@ -290,25 +290,38 @@ test('17. omset hanya untuk superadmin dan konsisten dengan transaksi berjalan',
   assert.ok(omzet.tahun_ini.total <= omzet.bulan_ini.total + total);
 });
 
-test('18. nama pelanggan tersimpan dan muncul di riwayat serta struk', async () => {
+test('18. nama pelanggan dan sapaan tersimpan serta muncul di riwayat', async () => {
   const res = await api.req('POST', '/api/sales', {
     token,
-    body: saleBody([{ product_id: fx.productId, unit_id: fx.pcsId, qty: 1 }], { nama_pelanggan: 'Bu Siti' }),
+    body: saleBody([{ product_id: fx.productId, unit_id: fx.pcsId, qty: 1 }], {
+      nama_pelanggan: 'Bu Siti',
+      sapaan: 'nyonya',
+    }),
   });
   assert.equal(res.body.sale.nama_pelanggan, 'Bu Siti');
+  assert.equal(res.body.sale.sapaan, 'nyonya');
 
   const detail = (await api.req('GET', `/api/sales/${res.body.sale.id}`, { token })).body;
   assert.equal(detail.nama_pelanggan, 'Bu Siti');
+  assert.equal(detail.sapaan, 'nyonya');
 
   const riwayat = (await api.req('GET', '/api/sales', { token })).body;
   assert.equal(riwayat[0].nama_pelanggan, 'Bu Siti');
+  assert.equal(riwayat[0].sapaan, 'nyonya');
 
-  // Tanpa nama pelanggan tetap boleh (null), tidak jadi string kosong.
+  // Tanpa nama maupun sapaan tetap boleh (null), tidak jadi string kosong.
   const tanpa = await api.req('POST', '/api/sales', {
     token,
     body: saleBody([{ product_id: fx.productId, unit_id: fx.pcsId, qty: 1 }]),
   });
   assert.equal(tanpa.body.sale.nama_pelanggan, null);
+  assert.equal(tanpa.body.sale.sapaan, null);
+
+  const salah = await api.req('POST', '/api/sales', {
+    token,
+    body: saleBody([{ product_id: fx.productId, unit_id: fx.pcsId, qty: 1 }], { sapaan: 'bapak' }),
+  });
+  assert.equal(salah.status, 422);
 });
 
 test('19. kasir ditolak 403 di seluruh endpoint baru milik superadmin', async () => {

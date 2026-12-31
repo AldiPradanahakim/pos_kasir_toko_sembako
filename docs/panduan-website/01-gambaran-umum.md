@@ -17,7 +17,7 @@ neraca, atau pajak).
 | Peran | Halaman awal | Boleh melakukan |
 |---|---|---|
 | `kasir` | `/kasir` | Jual barang, buka/tutup kas, kas keluar, cetak/ulang struk, lihat stok, stok masuk, retur penjualan/pembelian, catat & lunasi hutang/piutang, catat pembelian supplier, Scan Nota |
-| `superadmin` | `/dashboard` | Semua di atas, ditambah: master produk/kategori/satuan/pelanggan/pengguna, laporan & dashboard, buku kas manual, riwayat kas semua kasir, hapus transaksi/pembelian/retur, audit log, pengaturan toko |
+| `superadmin` | `/kasir` (Dashboard tetap lewat menu) | Semua di atas, ditambah: master produk/kategori/satuan/pelanggan/pengguna, laporan & dashboard, buku kas manual, riwayat kas semua kasir, hapus transaksi/pembelian/retur, audit log, pengaturan toko |
 
 Pembatasan **ditegakkan di server**, bukan hanya disembunyikan di UI. Contoh: kasir yang
 menembak `GET /api/shifts/:id` milik kasir lain mendapat `403`; harga modal tidak pernah

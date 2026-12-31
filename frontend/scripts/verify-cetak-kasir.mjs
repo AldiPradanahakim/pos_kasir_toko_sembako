@@ -42,7 +42,7 @@ if (await page.getByText('Buat akun Superadmin').count()) {
   await pw.nth(0).fill('SandiKuat12345');
   await pw.nth(1).fill('SandiKuat12345');
   await page.locator('form button[type="submit"]').click();
-  await page.waitForURL('**/dashboard', { timeout: 30000 });
+  await page.waitForURL('**/kasir', { timeout: 30000 });
 }
 if (page.url().includes('/login')) {
   await page.fill('input[autocomplete="username"]', 'admin');

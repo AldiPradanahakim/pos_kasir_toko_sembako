@@ -1,6 +1,6 @@
 import type { DbReceipt } from '../db';
 import type { SettingsMap } from '../types';
-import { formatTanggalJam, labelMetode, qtySatuanStruk, rupiah } from './format';
+import { barisPelangganStruk, formatTanggalJam, labelMetode, qtySatuanStruk, rupiah } from './format';
 
 /**
  * Render struk 58mm menjadi byte ESC/POS untuk printer thermal (mis. RPP02N).
@@ -186,7 +186,8 @@ export function strukEscPos(
   bagian.push(barisKiriKanan('No', data.no_struk));
   bagian.push(barisKiriKanan('Tanggal', formatTanggalJam(data.created_at)));
   bagian.push(barisKiriKanan('Kasir', data.kasir_name));
-  if (data.nama_pelanggan) bagian.push(barisKiriKanan('Tuan/Nyonya/Toko', data.nama_pelanggan));
+  const pelanggan = barisPelangganStruk(data.nama_pelanggan, data.sapaan);
+  if (pelanggan) bagian.push(barisKiriKanan(pelanggan.label, pelanggan.nilai));
   bagian.push(garis());
 
   data.items.forEach((it) => {

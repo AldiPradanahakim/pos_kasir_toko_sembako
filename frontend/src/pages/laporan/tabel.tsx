@@ -11,7 +11,7 @@ export const LABEL: Record<string, string> = {
   created_at: 'Waktu',
   no_struk: 'No Struk',
   nama: 'Nama',
-  nama_pelanggan: 'Tuan/Nyonya',
+  nama_pelanggan: 'Pelanggan',
   tipe: 'Jenis',
   tipe_arus: 'Jenis',
   kategori: 'Kategori',

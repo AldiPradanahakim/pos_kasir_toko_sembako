@@ -4,6 +4,7 @@ import type {
   MetodeBayar,
   Product,
   SaleItemPayload,
+  Sapaan,
   SettingsMap,
   StockRow,
   Unit,
@@ -58,6 +59,7 @@ export interface DbReceipt {
   total: number;
   pending: boolean;
   nama_pelanggan?: string | null;
+  sapaan?: Sapaan | null;
   items: {
     product_id: number;
     name: string;
@@ -100,6 +102,7 @@ export interface DbSale {
   kembalian: number;
   status: 'selesai';
   nama_pelanggan: string | null;
+  sapaan?: Sapaan | null;
   shift_id: number | null;
   customer_id?: number | null;
   customer_nama?: string | null;

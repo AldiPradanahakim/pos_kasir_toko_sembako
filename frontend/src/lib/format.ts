@@ -1,5 +1,35 @@
+import type { Sapaan } from '../types';
+
 export const rupiah = (n: number | null | undefined): string =>
   'Rp ' + Math.round(Number(n) || 0).toLocaleString('id-ID');
+
+/** Label pilihan sapaan pelanggan; hanya sapaan yang dipilih yang dicetak di struk. */
+const LABEL_SAPAAN: Record<Sapaan, string> = { tuan: 'Tuan', nyonya: 'Nyonya', toko: 'Toko' };
+
+/** Terima nilai sapaan dari form/backup lama; nilai tak dikenal dianggap kosong. */
+export const normalisasiSapaan = (nilai: unknown): Sapaan | null => {
+  const s = String(nilai ?? '').trim().toLowerCase();
+  return s === 'tuan' || s === 'nyonya' || s === 'toko' ? s : null;
+};
+
+export const labelSapaan = (nilai?: string | null): string | null => {
+  const s = normalisasiSapaan(nilai);
+  return s ? LABEL_SAPAAN[s] : null;
+};
+
+/**
+ * Baris pelanggan di struk: hanya sapaan yang dipilih yang menjadi label (Tuan/Nyonya/Toko),
+ * bukan ketiganya. Sapaan boleh kosong (label netral "Pelanggan"); nama boleh kosong dan
+ * struk tetap dicetak tanpa baris pelanggan.
+ */
+export const barisPelangganStruk = (
+  nama?: string | null,
+  sapaan?: string | null,
+): { label: string; nilai: string } | null => {
+  const nilai = (nama ?? '').trim();
+  if (!nilai) return null;
+  return { label: labelSapaan(sapaan) ?? 'Pelanggan', nilai };
+};
 
 const pad = (n: number, len = 2) => String(n).padStart(len, '0');
 

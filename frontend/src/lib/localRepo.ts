@@ -1,6 +1,7 @@
 import { db, type DbReceipt, type DbSale, type DbSaleItem, type DbStockMovement } from '../db';
 import type { AuthUser, Product, ProductUnit, StockMovement } from '../types';
 import { barisStok, segarkanStokProduk } from './stock';
+import { normalisasiSapaan } from './format';
 import {
   boole,
   bulat,
@@ -611,6 +612,7 @@ export interface ArgsPenjualanLokal {
   dibayar: number;
   kasir: string;
   nama_pelanggan?: string;
+  sapaan?: string | null;
   created_at?: string;
 }
 
@@ -622,6 +624,7 @@ export async function simpanPenjualanLokal(
   if (args.metode_bayar !== 'tunai') gagal(422, "metode_bayar harus 'tunai'");
   const namaPelanggan = teks(args.nama_pelanggan);
   if (namaPelanggan && namaPelanggan.length > 100) gagal(422, 'Nama pelanggan maksimal 100 karakter');
+  const sapaan = normalisasiSapaan(args.sapaan);
 
   const user = await pengguna();
   const now = args.created_at ?? new Date().toISOString();
@@ -746,6 +749,7 @@ export async function simpanPenjualanLokal(
         kembalian,
         status: 'selesai',
         nama_pelanggan: namaPelanggan,
+        sapaan,
         customer_id: customerId,
         customer_nama: namaPelanggan,
         shift_id: Number(shift!.id),
@@ -824,6 +828,7 @@ export async function simpanPenjualanLokal(
         total,
         pending: false,
         nama_pelanggan: namaPelanggan,
+        sapaan,
         items: lines.map((l) => ({
           product_id: l.product.id,
           name: l.product.name,

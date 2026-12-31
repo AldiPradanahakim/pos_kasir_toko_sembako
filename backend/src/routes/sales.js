@@ -15,7 +15,7 @@ const router = express.Router();
 async function saleDetail(where, params, { tanpaModal = false } = {}) {
   const { rows } = await q(
     `SELECT s.id, s.uuid, s.no_struk, s.created_at, s.synced_at, s.total, s.metode_bayar,
-            s.dibayar, s.kembalian, s.status, s.alasan_batal, s.nama_pelanggan,
+            s.dibayar, s.kembalian, s.status, s.alasan_batal, s.nama_pelanggan, s.sapaan,
             s.customer_id, c.nama AS customer_nama, s.shift_id,
             u.id AS user_id, u.name AS user_name,
             d.id AS dibatalkan_oleh_id, d.name AS dibatalkan_oleh_name
@@ -54,6 +54,7 @@ async function saleDetail(where, params, { tanpaModal = false } = {}) {
     kembalian: sale.kembalian,
     status: sale.status,
     nama_pelanggan: sale.nama_pelanggan,
+    sapaan: sale.sapaan ?? null,
     customer_id: sale.customer_id,
     customer_nama: sale.customer_nama,
     shift_id: sale.shift_id,
@@ -104,6 +105,10 @@ router.post('/sales', async (req, res) => {
   // panjang, 5.000 karakter dari API langsung masuk permanen dan sulit dibersihkan.
   if (namaPelanggan && namaPelanggan.length > 100) {
     throw new ApiError(422, 'Nama pelanggan maksimal 100 karakter');
+  }
+  const sapaanInput = toStr(req.body?.sapaan)?.toLowerCase() ?? null;
+  if (sapaanInput && !['tuan', 'nyonya', 'toko'].includes(sapaanInput)) {
+    throw new ApiError(422, 'sapaan harus tuan, nyonya, atau toko');
   }
 
   let createdAt = null;
@@ -261,9 +266,9 @@ router.post('/sales', async (req, res) => {
 
     const { rows: saleRows } = await c.query(
       `INSERT INTO sales (uuid, no_struk, user_id, total, metode_bayar, dibayar, kembalian,
-                          status, created_at, synced_at, nama_pelanggan, customer_id, shift_id)
-       VALUES ($1, $2, $3, $4, 'tunai', $5, $6, 'selesai', $7, now(), $8, $9, $10) RETURNING id`,
-      [uuid, noStruk, req.user.id, total, dibayar, kembalian, when, namaPelanggan, customerId, shiftId],
+                          status, created_at, synced_at, nama_pelanggan, sapaan, customer_id, shift_id)
+       VALUES ($1, $2, $3, $4, 'tunai', $5, $6, 'selesai', $7, now(), $8, $9, $10, $11) RETURNING id`,
+      [uuid, noStruk, req.user.id, total, dibayar, kembalian, when, namaPelanggan, sapaanInput, customerId, shiftId],
     );
     const saleId = saleRows[0].id;
 
@@ -314,7 +319,7 @@ router.get('/sales', async (req, res) => {
 
   const { rows } = await q(
     `SELECT s.id, s.uuid, s.no_struk, s.created_at, u.name AS user_name, s.total,
-            s.metode_bayar, s.status, s.nama_pelanggan,
+            s.metode_bayar, s.status, s.nama_pelanggan, s.sapaan,
             (SELECT COALESCE(SUM(si.qty), 0) FROM sale_items si WHERE si.sale_id = s.id) AS items_count
        FROM sales s
        JOIN users u ON u.id = s.user_id

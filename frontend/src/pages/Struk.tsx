@@ -4,11 +4,26 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Alert, Button, Card, Input } from '../components/ui';
 import { bacaSettings, db } from '../db';
 import { bagikanGambar, bagikanTeks, simpanBerkas } from '../lib/berkas';
-import { formatTanggalJam, labelMetode, qtySatuanStruk, rupiah } from '../lib/format';
+import {
+  barisPelangganStruk,
+  formatTanggalJam,
+  labelMetode,
+  normalisasiSapaan,
+  qtySatuanStruk,
+  rupiah,
+} from '../lib/format';
 import { cetakHalaman } from '../lib/print';
 import { bacaKonfigurasiPrinter, cetakStruk, thermalDidukung } from '../lib/printer';
 import { buatGambarStruk } from '../lib/strukGambar';
 import { useUi } from '../store';
+import type { Sapaan } from '../types';
+
+/** Pilihan sapaan yang boleh dipilih di struk; boleh kosong (tidak ada yang dipilih). */
+const PILIHAN_SAPAAN: { nilai: Sapaan; label: string }[] = [
+  { nilai: 'tuan', label: 'Tuan' },
+  { nilai: 'nyonya', label: 'Nyonya' },
+  { nilai: 'toko', label: 'Toko' },
+];
 
 export default function Struk() {
   const { uuid = '' } = useParams();
@@ -22,25 +37,35 @@ export default function Struk() {
   const [sedangCetak, setSedangCetak] = useState(false);
   const [galatCetak, setGalatCetak] = useState('');
   const [namaPelanggan, setNamaPelanggan] = useState('');
+  const [sapaan, setSapaan] = useState<Sapaan | null>(null);
   const [galatNama, setGalatNama] = useState('');
   const [menyimpanNama, setMenyimpanNama] = useState(false);
 
   useEffect(() => {
     setNamaPelanggan(data?.nama_pelanggan ?? '');
-  }, [data?.uuid, data?.nama_pelanggan]);
+    setSapaan(normalisasiSapaan(data?.sapaan));
+  }, [data?.uuid, data?.nama_pelanggan, data?.sapaan]);
 
-  /** Nama tuan/nyonya/toko diisi di halaman struk, lalu disimpan ke transaksi & pelanggan. */
+  /**
+   * Sapaan (pilihan Tuan/Nyonya/Toko, boleh kosong) dan nama pelanggan (boleh kosong)
+   * disimpan ke struk & transaksi. Tidak pernah memblokir tombol cetak.
+   */
   async function simpanNamaPelanggan(): Promise<boolean> {
     if (!data) return false;
     const nama = namaPelanggan.trim();
-    if ((data.nama_pelanggan ?? '') === nama) return true;
+    const sapaanBaru = normalisasiSapaan(sapaan);
+    if ((data.nama_pelanggan ?? '') === nama && (data.sapaan ?? null) === sapaanBaru) return true;
     setGalatNama('');
     setMenyimpanNama(true);
     try {
       await db.transaction('rw', [db.receipts, db.sales, db.customers], async () => {
-        await db.receipts.update(uuid, { nama_pelanggan: nama || null });
+        await db.receipts.update(uuid, { nama_pelanggan: nama || null, sapaan: sapaanBaru });
         if (data.sale_id !== null) {
-          await db.sales.update(data.sale_id, { nama_pelanggan: nama || null, customer_nama: nama || null });
+          await db.sales.update(data.sale_id, {
+            nama_pelanggan: nama || null,
+            sapaan: sapaanBaru,
+            customer_nama: nama || null,
+          });
         }
         if (nama) {
           const kecil = nama.toLowerCase();
@@ -89,6 +114,7 @@ export default function Struk() {
         items,
         dibayar: String(data.dibayar),
         nama_pelanggan: namaPelanggan,
+        sapaan,
         dariSaleId: data.sale_id,
         dariUuid: data.uuid,
       });
@@ -186,8 +212,36 @@ export default function Struk() {
       <Card className="no-print">
         <div className="space-y-2">
           <div>
+            <p id="label-sapaan" className="mb-1 block text-xs font-semibold text-slate-600">
+              Sapaan pelanggan <span className="font-normal text-slate-500">(opsional)</span>
+            </p>
+            <div role="group" aria-labelledby="label-sapaan" className="grid grid-cols-3 gap-2">
+              {PILIHAN_SAPAAN.map((pilihan) => {
+                const aktif = sapaan === pilihan.nilai;
+                return (
+                  <button
+                    key={pilihan.nilai}
+                    type="button"
+                    aria-pressed={aktif}
+                    onClick={() => setSapaan(aktif ? null : pilihan.nilai)}
+                    className={`min-h-[44px] rounded-lg border px-2.5 py-1.5 text-sm font-semibold transition-colors ${
+                      aktif
+                        ? 'border-teal-700 bg-teal-700 text-white'
+                        : 'border-slate-300 bg-white text-slate-700 hover:border-slate-400 hover:bg-slate-50'
+                    }`}
+                  >
+                    {pilihan.label}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="mt-1 text-[11px] leading-4 text-slate-500">
+              Hanya sapaan yang dipilih yang tercetak. Boleh kosong.
+            </p>
+          </div>
+          <div>
             <label htmlFor="nama-pelanggan" className="mb-1 block text-xs font-semibold text-slate-600">
-              Tuan / Nyonya / Toko
+              Nama pelanggan <span className="font-normal text-slate-500">(opsional)</span>
             </label>
             <div className="flex gap-2">
               <Input
@@ -195,7 +249,7 @@ export default function Struk() {
                 value={namaPelanggan}
                 onChange={(e) => setNamaPelanggan(e.target.value.replace(/[^\p{L}\s.'-]/gu, ''))}
                 onBlur={() => void simpanNamaPelanggan()}
-                placeholder="Tuan/Nyonya/Toko"
+                placeholder="Kosongkan bila tidak perlu"
                 maxLength={100}
                 className="min-w-0 flex-1 text-sm"
               />
@@ -235,12 +289,16 @@ export default function Struk() {
             <span>Kasir</span>
             <span>{data.kasir_name}</span>
           </div>
-          {(namaPelanggan || data.nama_pelanggan) && (
-            <div className="flex justify-between">
-              <span>Tuan/Nyonya/Toko</span>
-              <span>{namaPelanggan || data.nama_pelanggan}</span>
-            </div>
-          )}
+          {(() => {
+            const pelanggan = barisPelangganStruk(namaPelanggan, sapaan);
+            if (!pelanggan) return null;
+            return (
+              <div className="flex justify-between">
+                <span>{pelanggan.label}</span>
+                <span>{pelanggan.nilai}</span>
+              </div>
+            );
+          })()}
           <div className="garis" />
 
           {data.items.map((it, i) => (

@@ -45,6 +45,7 @@ export default function Kasir() {
   const keranjang = useUi((s) => s.draftKasir?.items ?? []);
   const dibayar = useUi((s) => s.draftKasir?.dibayar ?? '');
   const namaPelanggan = useUi((s) => s.draftKasir?.nama_pelanggan ?? '');
+  const sapaan = useUi((s) => s.draftKasir?.sapaan ?? null);
   const tanpaBayar = useUi((s) => s.draftKasir?.tanpaBayar === true);
   const aturDraft = useUi((s) => s.aturDraftKasir);
   const [drafAsal, setDrafAsal] = useState<{ saleId: number | null; uuid: string | null } | null>(null);
@@ -381,6 +382,7 @@ export default function Kasir() {
         dibayar: dibayarSimpan,
         kasir: user?.name ?? user?.username ?? '-',
         nama_pelanggan: namaPelanggan,
+        sapaan,
       });
       setDrafAsal(null);
       draftRef.current = null;

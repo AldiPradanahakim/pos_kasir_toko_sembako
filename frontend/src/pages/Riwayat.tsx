@@ -485,7 +485,7 @@ export default function Riwayat() {
               <p>Kasir: {detail.user_name ?? detail.user?.name ?? '-'}</p>
               <p>Metode: {labelMetode(detail.metode_bayar)}</p>
               <p>Status: {detail.status}</p>
-              {detail.nama_pelanggan && <p>Tuan/Nyonya: {detail.nama_pelanggan}</p>}
+              {detail.nama_pelanggan && <p>Pelanggan: {detail.nama_pelanggan}</p>}
               {detail.status === 'dibatalkan' && <p className="sm:col-span-2">Alasan batal: {detail.alasan_batal}</p>}
             </div>
             {/* HP: kartu per item supaya kolom harga tidak berdesakan. */}
